@@ -306,9 +306,10 @@ popover row { border-radius: 12px; }
 dialog.floating sheet, window.dialog.message, window.messagedialog, messagedialog, dialog-host > dialog.floating sheet, alertdialog sheet {
   border-radius: 28px;
 }
-/* plain Gtk.Dialog windows (Faugus, ...) keep the window frame radius: a 28px node inside the 16px CSD frame
- * paints a second, bigger curve under the titlebar and leaves square corner artefacts. */
-window.dialog:not(.message):not(.messagedialog) { border-radius: 16px; }
+/* plain Gtk.Dialog windows (Faugus, ...) get a server-side titlebar from KWin/Klassy, which already rounds the
+ * window: any radius on the client area cuts notches under the titlebar and flanking the content. Square it. */
+window.dialog:not(.csd):not(.message):not(.messagedialog) { border-radius: 0; }
+window.dialog.csd:not(.message):not(.messagedialog) { border-radius: 16px; }
 window.messagedialog .dialog-action-area > button, alertdialog .response-area > button {
   border-radius: 999px;
 }

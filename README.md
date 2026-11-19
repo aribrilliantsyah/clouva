@@ -1,4 +1,11 @@
-# Clouva
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/clouva-logo-dark.svg">
+    <img src="assets/clouva-logo.svg" alt="Clouva logo" width="128" height="128">
+  </picture>
+</p>
+
+<h1 align="center">Clouva</h1>
 
 Mobile-style Material You desktop for **KDE Plasma 6 (Wayland)**: floating dock, Quickshell status
 bar with quick settings / notifications / clipboard history, dynamic Material You colours that follow

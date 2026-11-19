@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""clouva-ask — Clouva-style hub for KDE Plasma (Meta+G / shelf C button).
+
+One frameless M3 window with a prompt pill and four modes:
+  Search  live file search (fd + plocate) with quick actions
+  Ask AI  multi-turn chat through Antigravity CLI (agy), optional clipboard/selection context
+  Web     web search + sources through agy
+  Image   image generation through agy (saved in ~/Pictures/Clouva)
+Backend = clouva-agy. Esc closes; while a job runs the window hides and a
+notification fires when it finishes. Single instance (local socket toggles it).
+"""
+import os, sys, subprocess, shutil, json, time, uuid, glob
+from PySide6.QtCore import QObject, Signal, Slot, Property, QProcess, QUrl, QMimeDatabase
+from PySide6.QtGui import QGuiApplication, QIcon, QImage, QDesktopServices
+from PySide6.QtQuick import QQuickImageProvider
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+
+SOCK = f"clouva-ask-{os.getuid()}"
+SESS_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "clouva", "ask-sessions")
+QML = os.path.join(os.path.dirname(os.path.realpath(__file__)), "clouva-ask.qml")
+
+
+def read_scheme():
+    """Read current Material You colors from kdeglobals (no Kirigami needed)."""
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(os.path.expanduser("~/.config/kdeglobals"))
+    except Exception:
+        pass
+    def col(sec, key, fb):
+        try:
+            v = cp.get(sec, key)
+            if v.startswith("#"):
+                return v
+            r, g, b = [int(x) for x in v.split(",")[:3]]
+            return "#%02x%02x%02x" % (r, g, b)
+        except Exception:
+            return fb
+    return {
+        "bg": col("Colors:Window", "BackgroundNormal", "#eceaef"),
+        "fg": col("Colors:Window", "ForegroundNormal", "#1b1b1f"),
+        "primary": col("Colors:Selection", "BackgroundNormal", "#565e77"),
+        "onPrimary": col("Colors:Selection", "ForegroundNormal", "#ffffff"),
+    }
+
+
+def grab_context():
+    """Primary selection first (what the user highlighted), else clipboard."""
+    for args in (["wl-paste", "--primary", "--no-newline", "--type", "text"],
+                 ["wl-paste", "--no-newline", "--type", "text"]):
+        if not shutil.which(args[0]):
+            continue
+        try:
+            out = subprocess.run(args, capture_output=True, text=True, timeout=1.5).stdout
+            if out.strip():
+                return out[:12000]
+        except Exception:
+            pass
+    return ""
+
+
+class IconProvider(QQuickImageProvider):
+    """image://icons/<theme-icon-name> -> QIcon theme pixmap (plain QML window has no Kirigami)."""
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Pixmap)
+
+    def requestPixmap(self, id, size, requestedSize):
+        s = requestedSize.width() if requestedSize.width() > 0 else 32
+        ic = QIcon.fromTheme(id.split("?")[0])
+        if ic.isNull():
+            ic = QIcon.fromTheme("text-x-generic")
+        return ic.pixmap(s, s)
+
+HOME = os.path.expanduser("~")
+SEARCH_DIRS = [os.path.join(HOME, d) for d in
+               ("Documents", "Downloads", "Desktop", "Pictures", "Videos", "Music")]
+SEARCH_DIRS = [d for d in SEARCH_DIRS if os.path.isdir(d)]
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg")
+MIME = QMimeDatabase()
+
+def file_row(path):
+    isdir = os.path.isdir(path)
+    name = os.path.basename(path.rstrip("/")) or path
+    parent = os.path.dirname(path.rstrip("/"))
+    if parent.startswith(HOME):
+        parent = "~" + parent[len(HOME):]
+    icon = "folder" if isdir else (MIME.mimeTypeForFile(path, QMimeDatabase.MatchExtension).iconName() or "text-x-generic")
+    return {"name": name, "dir": parent, "path": path, "icon": icon,
+            "thumb": (not isdir) and path.lower().endswith(IMG_EXT) and not path.lower().endswith(".svg")}
+
+class Bridge(QObject):
+    resultsChanged = Signal()
+    turnsChanged = Signal()
+    imageChanged = Signal()
+    viewChanged = Signal()
+    modeChanged = Signal()
+    busyChanged = Signal()
+    contextChanged = Signal()
+    errorChanged = Signal()
+    colorsChanged = Signal()
+    toggleRequested = Signal()
+    sessionsChanged = Signal()
+    finished = Signal(str, str)   # kind, preview text
+
+    def __init__(self):
+        super().__init__()
+        self._results, self._turns = [], []
+        self._error, self._image = "", ""
+        self._view, self._mode = "search", "chat"
+        self._busy = False
+        self._context = ""
+        self._conv = ""
+        self._colors = read_scheme()
+        self.proc = None
+        self.sproc = None
+        self._sgen = 0
+        self._sid = ""
+        self._title = ""
+        self._sessions = []
+        self._load_index()
+
+    # ---- properties ----
+    @Property("QVariantList", notify=resultsChanged)
+    def results(self): return self._results
+    @Property("QVariantList", notify=turnsChanged)
+    def turns(self): return self._turns
+    @Property(str, notify=imageChanged)
+    def image(self): return self._image
+    @Property(str, notify=errorChanged)
+    def error(self): return self._error
+    @Property(str, notify=viewChanged)
+    def view(self): return self._view
+    @Property(str, notify=modeChanged)
+    def mode(self): return self._mode
+    @Property(bool, notify=busyChanged)
+    def busy(self): return self._busy
+    @Property(str, notify=contextChanged)
+    def context(self): return self._context
+    @Property("QVariantList", notify=sessionsChanged)
+    def sessions(self): return self._sessions
+    @Property(str, notify=turnsChanged)
+    def sessionId(self): return self._sid
+    @Property("QVariantMap", notify=colorsChanged)
+    def colors(self): return self._colors
+
+    def _set_view(self, v):
+        if v != self._view:
+            self._view = v; self.viewChanged.emit()
+    def _set_busy(self, b):
+        self._busy = b; self.busyChanged.emit()
+    def _set_error(self, e):
+        self._error = e; self.errorChanged.emit()
+
+    # ---- window lifecycle ----
+    @Slot()
+    def refresh(self):
+        self._context = grab_context()
+        self.contextChanged.emit()
+        self._colors = read_scheme()
+        self.colorsChanged.emit()
+
+    @Slot()
+    def clearContext(self):
+        self._context = ""
+        self.contextChanged.emit()
+
+    @Slot()
+    def reset(self):
+        """Fresh start (used when the hub is reopened while idle)."""
+        if self._busy: return
+        self._conv = ""; self._sid = ""; self._title = ""
+        self._turns = []; self.turnsChanged.emit()
+        self._results = []; self.resultsChanged.emit()
+        self._image = ""; self.imageChanged.emit()
+        self._set_error("")
+        self._set_view("search")
+
+    @Slot()
+    def back(self):
+        if self._busy: return
+        self._set_error("")
+        self._set_view("search")
+
+    @Slot()
+    def newChat(self):
+        if self._busy: return
+        self._save()
+        self._conv = ""; self._sid = ""; self._title = ""
+        self._turns = []; self.turnsChanged.emit()
+        self._set_error("")
+        self._set_view("search")
+
+    # ---- saved chat sessions (~/.local/share/clouva/ask-sessions/<id>.json) ----
+    def _load_index(self):
+        rows = []
+        for f in glob.glob(os.path.join(SESS_DIR, "*.json")):
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    d = json.load(fh)
+                rows.append({"id": d["id"], "title": d.get("title") or "Untitled",
+                             "updated": d.get("updated", 0), "count": len(d.get("turns", [])),
+                             "preview": (d.get("turns") or [{}])[-1].get("text", "")[:90].replace("\n", " ")})
+            except Exception:
+                pass
+        rows.sort(key=lambda r: -r["updated"])
+        self._sessions = rows[:50]
+
+    def _save(self):
+        if not self._turns: return
+        if not self._sid:
+            self._sid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+        if not self._title:
+            self._title = " ".join(self._turns[0]["text"].split())[:60]
+        try:
+            os.makedirs(SESS_DIR, exist_ok=True)
+            p = os.path.join(SESS_DIR, self._sid + ".json")
+            with open(p + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump({"id": self._sid, "title": self._title, "conv": self._conv, "mode": self._mode,
+                           "updated": time.time(), "turns": self._turns}, fh, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except Exception:
+            pass
+        self._load_index(); self.sessionsChanged.emit()
+
+    @Slot(str)
+    def openSession(self, sid):
+        if self._busy: return
+        if self._turns: self._save()
+        try:
+            with open(os.path.join(SESS_DIR, sid + ".json"), encoding="utf-8") as fh:
+                d = json.load(fh)
+        except Exception:
+            return
+        self._sid, self._title, self._conv = d["id"], d.get("title", ""), d.get("conv", "")
+        self._mode = d.get("mode", "chat"); self.modeChanged.emit()
+        self._turns = d.get("turns", []); self.turnsChanged.emit()
+        self._set_error(""); self._set_view("answer")
+
+    @Slot(str)
+    def deleteSession(self, sid):
+        try: os.remove(os.path.join(SESS_DIR, sid + ".json"))
+        except Exception: pass
+        if sid == self._sid:
+            self._sid = ""; self._title = ""; self._conv = ""
+            self._turns = []; self.turnsChanged.emit()
+        self._load_index(); self.sessionsChanged.emit()
+
+    # ---- file search (fd over the usual folders, then plocate for the rest of $HOME) ----
+    @Slot(str)
+    def search(self, q):
+        q = q.strip()
+        self._sgen += 1
+        gen = self._sgen
+        if self.sproc and self.sproc.state() != QProcess.NotRunning:
+            self.sproc.kill()
+        if len(q) < 2:
+            self._results = []; self.resultsChanged.emit(); return
+        fd = shutil.which("fd")
+        if not fd or not SEARCH_DIRS:
+            self._plocate(q, gen, []); return
+        p = QProcess(self)
+        self.sproc = p
+        p.setProgram(fd)
+        p.setArguments(["-i", "-F", "-a", "--max-results", "60", "--max-depth", "8",
+                        "-E", "node_modules", "-E", ".git", "--", q] + SEARCH_DIRS)
+        p.finished.connect(lambda *_: self._fd_done(p, q, gen))
+        p.start()
+
+    def _rank(self, q, paths):
+        ql = q.lower()
+        def key(p):
+            n = os.path.basename(p.rstrip("/")).lower()
+            return (0 if n == ql else 1 if n.startswith(ql) else 2, len(p))
+        return sorted(paths, key=key)
+
+    def _fd_done(self, p, q, gen):
+        if gen != self._sgen: return
+        out = bytes(p.readAllStandardOutput()).decode(errors="replace")
+        paths = [l for l in out.splitlines() if l]
+        if len(paths) < 12 and shutil.which("plocate"):
+            self._plocate(q, gen, paths)
+        else:
+            self._publish(q, paths, gen)
+
+    def _plocate(self, q, gen, have):
+        if not shutil.which("plocate"):
+            self._publish(q, have, gen); return
+        p = QProcess(self)
+        self.sproc = p
+        p.setProgram("plocate")
+        p.setArguments(["-i", "-b", "-l", "300", "--", q])
+        p.finished.connect(lambda *_: self._plocate_done(p, q, gen, have))
+        p.start()
+
+    def _plocate_done(self, p, q, gen, have):
+        if gen != self._sgen: return
+        out = bytes(p.readAllStandardOutput()).decode(errors="replace")
+        seen = set(have)
+        extra = []
+        for l in out.splitlines():
+            if (l and l not in seen and l.startswith(HOME + "/") and "/." not in l[len(HOME):]
+                    and "/node_modules/" not in l and "/.git/" not in l):
+                extra.append(l)
+                if len(extra) >= 20: break
+        self._publish(q, list(have) + extra, gen)
+
+    def _publish(self, q, paths, gen):
+        if gen != self._sgen: return
+        self._results = [file_row(x) for x in self._rank(q, paths)[:30]]
+        self.resultsChanged.emit()
+
+    # ---- AI (Antigravity CLI via clouva-agy) ----
+    def _agy(self, kind, args, prompt):
+        exe = shutil.which("clouva-agy") or os.path.expanduser("~/.local/bin/clouva-agy")
+        self.proc = QProcess(self)
+        self.proc.setProgram(exe)
+        self.proc.setArguments([kind] + args + ["--", prompt])
+        self.proc.finished.connect(lambda code, st: self._agy_done(kind, code))
+        self._set_error("")
+        self._set_busy(True)
+        self.proc.start()
+
+    @Slot(str, str)
+    def ask(self, kind, prompt):
+        """kind: chat | web (continues the same conversation)."""
+        prompt = prompt.strip()
+        if not prompt or self._busy: return
+        self._mode = kind; self.modeChanged.emit()
+        self._turns = self._turns + [{"role": "user", "text": prompt}]
+        self.turnsChanged.emit()
+        self._save()
+        self._set_view("answer")
+        full = prompt
+        if self._context.strip() and not self._conv:
+            full = "Context (clipboard/selection):\n<<<\n%s\n>>>\n\n%s" % (self._context[:12000], prompt)
+        args = ["--conv", self._conv] if self._conv else []
+        self._agy(kind, args, full)
+
+    @Slot(str)
+    def makeImage(self, prompt):
+        prompt = prompt.strip()
+        if not prompt or self._busy: return
+        self._image = ""; self.imageChanged.emit()
+        self._set_view("image")
+        self._agy("image", [], prompt)
+
+    def _agy_done(self, kind, code):
+        out = bytes(self.proc.readAllStandardOutput()).decode(errors="replace").strip()
+        err = bytes(self.proc.readAllStandardError()).decode(errors="replace").strip()
+        data = {}
+        try:
+            data = json.loads(out[out.find("{"):]) if "{" in out else {}
+        except Exception:
+            pass
+        ok = bool(data.get("ok"))
+        if kind == "image":
+            if ok:
+                self._image = data.get("image", ""); self.imageChanged.emit()
+            else:
+                self._set_error(data.get("error") or (err.splitlines()[-1] if err else "Image generation failed"))
+        else:
+            if ok:
+                self._conv = data.get("conv") or self._conv
+                self._turns = self._turns + [{"role": "ai", "text": data.get("text", "")}]
+                self.turnsChanged.emit()
+                self._save()
+            else:
+                self._set_error(data.get("error") or (err.splitlines()[-1] if err else "AI helper failed (%s)" % code))
+        self._set_busy(False)
+        preview = self._error or (self._turns[-1]["text"][:140] if kind != "image" and self._turns else "Image ready")
+        self.finished.emit(kind, preview)
+
+    @Slot()
+    def cancel(self):
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            self.proc.kill()
+        self._set_busy(False)
+
+    # ---- actions ----
+    @Slot(str)
+    def copy(self, text):
+        QGuiApplication.clipboard().setText(text)
+
+    @Slot(str)
+    def copyImage(self, path):
+        im = QImage(path)
+        if not im.isNull():
+            QGuiApplication.clipboard().setImage(im)
+
+    @Slot(str)
+    def openPath(self, path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    @Slot(str)
+    def openFolder(self, path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+    @Slot(str, result=str)
+    def env(self, name):
+        return os.environ.get(name, "")
+
+    @Slot(str, str)
+    def notify(self, title, body):
+        if shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", "-a", "Clouva", "-i", "tools-wizard", title, body[:200]])
+
+def main():
+    # single instance: if running, ask it to toggle and exit
+    s = QLocalSocket()
+    s.connectToServer(SOCK)
+    if s.waitForConnected(150):
+        s.write(b"toggle"); s.flush(); s.waitForBytesWritten(200)
+        return 0
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("clouva-ask")
+    app.setDesktopFileName("clouva-ask")
+    QLocalServer.removeServer(SOCK)
+    server = QLocalServer()
+    server.listen(SOCK)
+    bridge = Bridge()
+    bridge.refresh()
+
+    def on_conn():
+        c = server.nextPendingConnection()
+        c.readyRead.connect(lambda: (bridge.refresh(), bridge.toggleRequested.emit()))
+    server.newConnection.connect(on_conn)
+
+    eng = QQmlApplicationEngine()
+    eng.addImageProvider("icons", IconProvider())
+    eng.rootContext().setContextProperty("bridge", bridge)
+    eng.load(QUrl.fromLocalFile(QML))
+    if not eng.rootObjects():
+        return 1
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

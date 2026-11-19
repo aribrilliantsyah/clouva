@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ordinary"
+            }
+        ],
+        "Category": "Application Launchers",
+        "Description": "Mobile-style app launcher: search, pinned, recent, all-apps grid, power row",
+        "Icon": "view-app-grid-symbolic",
+        "Id": "org.clouva.launcher",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Launcher",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [
+        "org.kde.plasma.launchermenu"
+    ]
+}

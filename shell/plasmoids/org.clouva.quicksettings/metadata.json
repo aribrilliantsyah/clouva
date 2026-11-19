@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "ordinary" }],
+        "Category": "System Information",
+        "Description": "Clouva-style status pill and Quick Settings panel",
+        "Icon": "configure",
+        "Id": "org.clouva.quicksettings",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Quick Settings",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

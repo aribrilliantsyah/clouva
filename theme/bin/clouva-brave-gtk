@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Switch Brave to the GTK theme (=> Clouva GTK / Material You colors) and system light/dark, all profiles.
+Brave must be closed (it rewrites Preferences on exit). Backs up each Preferences to Preferences.bak-clouva.
+Equivalent manual step: brave://settings/appearance -> Theme: GTK, Brave colors: Same as Linux."""
+import json, pathlib, shutil, subprocess, sys
+root = pathlib.Path.home() / ".config/BraveSoftware/Brave-Browser"
+if subprocess.run(["pgrep", "-x", "brave"], capture_output=True).returncode == 0:
+    sys.exit("clouva-brave-gtk: Brave is running — quit it first (or use brave://settings/appearance).")
+for prefs in sorted(p for p in root.glob("*/Preferences") if p.parent.name != "System Profile"):
+    d = json.loads(prefs.read_text())
+    bak = prefs.with_name("Preferences.bak-clouva")
+    if not bak.exists():
+        shutil.copy2(prefs, bak)
+    d.setdefault("extensions", {}).setdefault("theme", {}).update({"id": "", "system_theme": 1})  # 1 = GTK
+    d.setdefault("browser", {}).setdefault("theme", {})["color_scheme2"] = 0  # 0 = follow system
+    prefs.write_text(json.dumps(d, separators=(",", ":")))
+    print(f"set GTK theme + system color scheme: {prefs.parent.name}")
+ls = root / "Local State"
+d = json.loads(ls.read_text())
+if not ls.with_name("Local State.bak-clouva").exists():
+    shutil.copy2(ls, ls.with_name("Local State.bak-clouva"))
+d.setdefault("brave", {})["dark_mode"] = 0  # 0 = same as Linux
+ls.write_text(json.dumps(d, separators=(",", ":")))
+print("Brave colors: same as Linux")

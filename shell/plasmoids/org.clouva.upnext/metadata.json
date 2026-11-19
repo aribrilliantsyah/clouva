@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ordinary"
+            }
+        ],
+        "Category": "Date and Time",
+        "Description": "Up next: events, recent files and quick actions",
+        "Icon": "view-calendar-upcoming-events",
+        "Id": "org.clouva.upnext",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Up Next",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

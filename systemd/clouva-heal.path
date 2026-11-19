@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-run Clouva self-heal after pacman changes packages
+
+[Path]
+PathChanged=/var/lib/pacman/local
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ordinary"
+            }
+        ],
+        "Category": "Multimedia",
+        "Description": "Now playing card (MPRIS) with cover art",
+        "Icon": "media-playback-start",
+        "Id": "org.clouva.media",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Media",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""clouva-lock-sync — push a wallpaper to the lockscreen + SDDM login screen.
+
+  clouva-lock-sync <wallpaper-package-dir | image-file> [--no-lock] [--no-sddm] [--palette] [--variant light|dark]
+
+* Lockscreen (no password): kscreenlockerrc [Greeter][Wallpaper][org.kde.image][General] Image=<target>
+  (a wallpaper package keeps its light/dark pair, the greeter picks by colour scheme).
+* SDDM (asks for the admin password via polkit): the backgrounds + theme.conf are rendered in a
+  temp dir as the user, then installed into /usr/share/sddm/themes/clouva by the root-owned helper
+  /usr/libexec/clouva/clouva-sddm-apply through pkexec. Skipped with a note if the theme is not installed.
+--no-lock / --no-sddm leave that target untouched. --palette also copies the current Material You
+colours (kdeglobals) into theme.conf.
+Exit code: 0 ok, 3 = SDDM step failed or was cancelled (lockscreen is still applied).
+"""
+import os, sys, glob, shutil, tempfile, subprocess, configparser
+
+HOME = os.path.expanduser("~")
+SDDM = os.environ.get("CLOUVA_SDDM_DIR", "/usr/share/sddm/themes/clouva")
+HELPER = "/usr/libexec/clouva/clouva-sddm-apply"
+EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+def biggest(folder):
+    best, size = "", -1
+    for f in glob.glob(os.path.join(folder, "*")):
+        if f.lower().endswith(EXT):
+            s = os.path.getsize(f)
+            if s > size:
+                best, size = f, s
+    return best
+
+def images(target):
+    """-> (light, dark) image paths"""
+    if os.path.isdir(target):
+        c = os.path.join(target, "contents")
+        light = biggest(os.path.join(c, "images"))
+        dark = biggest(os.path.join(c, "images_dark")) or light
+        return light, dark
+    return target, target
+
+def scheme():
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(os.path.join(HOME, ".config", "kdeglobals"))
+    def col(sec, key, fb):
+        try:
+            v = cp.get(sec, key)
+            if v.startswith("#"):
+                return v
+            r, g, b = [int(x) for x in v.split(",")[:3]]
+            return "#%02x%02x%02x" % (r, g, b)
+        except Exception:
+            return fb
+    bg = col("Colors:Window", "BackgroundNormal", "#eceaef")
+    fg = col("Colors:Window", "ForegroundNormal", "#1b1b1f")
+    pr = col("Colors:Selection", "BackgroundNormal", "#565e77")
+    on = col("Colors:Selection", "ForegroundNormal", "#ffffff")
+    lum = lambda h: (int(h[1:3], 16) * .299 + int(h[3:5], 16) * .587 + int(h[5:7], 16) * .114) / 255
+    alt = col("Colors:Window", "BackgroundAlternate", bg)
+    dim = col("Colors:Window", "ForegroundInactive", fg)
+    neg = col("Colors:Window", "ForegroundNegative", "#b01924")
+    hdr = col("Colors:Header", "BackgroundNormal", alt)
+    return {"bg": bg, "fg": fg, "primary": pr, "onPrimary": on, "alt": alt, "dim": dim, "neg": neg, "hdr": hdr,
+            "variant": "dark" if lum(bg) < 0.5 else "light"}
+
+def set_lockscreen(target):
+    url = "file://" + target
+    for key in ("Image", "PreviewImage"):
+        subprocess.run(["kwriteconfig6", "--file", "kscreenlockerrc", "--group", "Greeter",
+                        "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General",
+                        "--key", key, url], check=False)
+    print("lockscreen:", url)
+
+def make_bgs(light, dark, out):
+    from PIL import Image, ImageFilter
+    def build(src, name):
+        im = Image.open(src).convert("RGB")
+        w, h = im.size
+        for (tw, th, suffix, blur) in ((2560, 1440, "", 0), (1920, 1080, "-blur", 1)):
+            k = max(tw / w, th / h)
+            r = im.resize((max(tw, round(w * k)), max(th, round(h * k))), Image.LANCZOS)
+            x, y = (r.width - tw) // 2, (r.height - th) // 2
+            r = r.crop((x, y, x + tw, y + th))
+            if blur:
+                small = r.resize((tw // 2, th // 2), Image.LANCZOS).filter(ImageFilter.GaussianBlur(14))
+                r = small.resize((tw, th), Image.BICUBIC)
+            r.save(os.path.join(out, "bg-%s%s.jpg" % (name, suffix)), quality=86)
+    build(light, "light")
+    build(dark, "dark")
+
+def set_sddm(target, palette, variant):
+    """-> True ok / skipped-with-note, False on failure or cancelled auth"""
+    direct = os.path.isdir(SDDM) and os.access(SDDM, os.W_OK)   # tests / legacy user-owned install
+    if not direct and not (os.path.isdir(SDDM) and os.path.exists(HELPER)):
+        print("sddm: tema clouva belum terpasang (jalankan: sudo ./sddm/install.sh dark)")
+        return False
+    light, dark = images(target)
+    if not light:
+        print("sddm: tidak ada gambar di", target)
+        return False
+    sc = scheme()
+    lines = ["[General]", "variant=%s" % (variant or sc["variant"])]
+    if palette:
+        lines += ["primary=%s" % sc["primary"], "onPrimary=%s" % sc["onPrimary"],
+                  "text=%s" % sc["fg"], "field=%s" % sc["bg"], "fieldHigh=%s" % sc["alt"],
+                  "textVariant=%s" % sc["dim"], "outline=%s" % sc["dim"], "error=%s" % sc["neg"],
+                  "primaryContainer=%s" % sc["primary"], "onPrimaryContainer=%s" % sc["onPrimary"],
+                  "scrim=%s" % sc["hdr"]]
+    else:
+        # keep palette keys that were already there
+        try:
+            for l in open(os.path.join(SDDM, "theme.conf")).read().splitlines():
+                if l.split("=")[0] in ("primary", "onPrimary", "text", "field", "fieldHigh", "textVariant", "outline", "error", "primaryContainer", "onPrimaryContainer", "scrim"):
+                    lines.append(l)
+        except OSError:
+            pass
+    stage = tempfile.mkdtemp(prefix="clouva-sddm-")
+    try:
+        make_bgs(light, dark, stage)
+        with open(os.path.join(stage, "theme.conf"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        if direct:
+            for n in os.listdir(stage):
+                shutil.copyfile(os.path.join(stage, n), os.path.join(SDDM, n))
+        else:
+            r = subprocess.run(["pkexec", HELPER, stage])
+            if r.returncode != 0:
+                print("sddm: dibatalkan / gagal (kode %d)" % r.returncode)
+                return False
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    print("sddm: ok (%s)" % lines[1])
+    return True
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0].startswith("-"):
+        print(__doc__); return 1
+    target = os.path.expanduser(a[0]).rstrip("/")
+    if target.startswith("file://"):
+        target = target[7:]
+    variant = a[a.index("--variant") + 1] if "--variant" in a else None
+    if "--no-lock" not in a:
+        set_lockscreen(target)
+    if "--no-sddm" not in a and not set_sddm(target, "--palette" in a, variant):
+        return 3
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

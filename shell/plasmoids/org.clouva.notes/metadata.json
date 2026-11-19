@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "ordinary" }],
+        "Category": "Utilities",
+        "Description": "Quick Notes card with AI Tidy / Summarize / Ask (markdown files in ~/Documents/Clouva Notes)",
+        "Icon": "knotes",
+        "Id": "org.clouva.notes",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Quick Notes",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

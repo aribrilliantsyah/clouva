@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "ordinary" }],
+        "Category": "Date and Time",
+        "Description": "Clouva-style top-bar clock: time + date, calendar popup",
+        "Icon": "preferences-system-time",
+        "Id": "org.clouva.clock",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Clock",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

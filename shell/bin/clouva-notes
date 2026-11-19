@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""clouva-notes — storage backend for the Clouva Quick Notes plasmoid.
+
+Notes are plain Markdown files in ~/Documents/Clouva Notes/ (override CLOUVA_NOTES_DIR).
+All output is JSON on stdout. Content is passed base64-encoded (UTF-8) so it survives the
+Plasma executable data source shell quoting.
+
+  clouva-notes list                       -> {"ok":true,"notes":[{id,title,mtime,preview}]}
+  clouva-notes read   <id>                -> {"ok":true,"id":..,"content":..}
+  clouva-notes write  <id|new> <b64>      -> {"ok":true,"id":..}   (atomic)
+  clouva-notes delete <id>                -> {"ok":true}            (moves to trash via gio)
+  clouva-notes path   <id>                -> {"ok":true,"path":..}
+"""
+import base64, json, os, re, subprocess, sys, tempfile, time
+
+DIR = os.path.expanduser(os.environ.get("CLOUVA_NOTES_DIR", "~/Documents/Clouva Notes"))
+
+
+def out(**kw):
+    kw.setdefault("ok", True)
+    print(json.dumps(kw, ensure_ascii=False))
+
+
+def safe(id_):
+    id_ = os.path.basename(id_)
+    if not id_.endswith(".md") or id_.startswith("."):
+        raise ValueError("bad note id")
+    return os.path.join(DIR, id_)
+
+
+def title_of(text, fallback):
+    for line in text.splitlines():
+        s = line.strip().lstrip("#").strip()
+        if s:
+            return s[:60]
+    return fallback
+
+
+def slug(text):
+    t = title_of(text, "")
+    t = re.sub(r"[^\w\- ]+", "", t, flags=re.UNICODE).strip().replace(" ", "-")[:40]
+    return t or "note"
+
+
+def cmd_list():
+    os.makedirs(DIR, exist_ok=True)
+    notes = []
+    for f in os.listdir(DIR):
+        if not f.endswith(".md") or f.startswith("."):
+            continue
+        p = os.path.join(DIR, f)
+        try:
+            with open(p, encoding="utf-8") as fh:
+                txt = fh.read(4000)
+        except OSError:
+            continue
+        body = " ".join(l.strip() for l in txt.splitlines()[1:] if l.strip())[:120]
+        notes.append({"id": f, "title": title_of(txt, f[:-3]), "mtime": int(os.path.getmtime(p)),
+                      "preview": body})
+    notes.sort(key=lambda n: -n["mtime"])
+    out(notes=notes, dir=DIR)
+
+
+def cmd_read(id_):
+    with open(safe(id_), encoding="utf-8") as fh:
+        out(id=os.path.basename(id_), content=fh.read())
+
+
+def cmd_write(id_, b64):
+    os.makedirs(DIR, exist_ok=True)
+    text = base64.b64decode(b64.encode()).decode("utf-8") if b64 else ""
+    if id_ == "new":
+        base = time.strftime("%Y-%m-%d-%H%M%S") + "-" + slug(text)
+        id_ = base + ".md"
+        n = 1
+        while os.path.exists(os.path.join(DIR, id_)):
+            id_ = f"{base}-{n}.md"; n += 1
+    p = safe(id_)
+    fd, tmp = tempfile.mkstemp(dir=DIR, prefix=".tmp-", suffix=".md")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, p)
+    out(id=os.path.basename(p))
+
+
+def cmd_delete(id_):
+    p = safe(id_)
+    r = subprocess.run(["gio", "trash", p], capture_output=True, text=True)
+    if r.returncode != 0:
+        out(ok=False, error=r.stderr.strip())
+    else:
+        out()
+
+
+def main(argv):
+    if not argv:
+        out(ok=False, error="usage"); return 2
+    c, a = argv[0], argv[1:]
+    try:
+        if c == "list": cmd_list()
+        elif c == "read": cmd_read(a[0])
+        elif c == "write": cmd_write(a[0], a[1] if len(a) > 1 else "")
+        elif c == "delete": cmd_delete(a[0])
+        elif c == "path": out(path=safe(a[0]))
+        else: out(ok=False, error="unknown command"); return 2
+    except Exception as e:  # noqa
+        out(ok=False, error=str(e)); return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

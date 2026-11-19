@@ -1,0 +1,200 @@
+diff --git a/kstyle/breezehelper.cpp b/kstyle/breezehelper.cpp
+index 2c67e48..39dacb9 100644
+--- a/kstyle/breezehelper.cpp
++++ b/kstyle/breezehelper.cpp
+@@ -1461,6 +1461,27 @@ void Helper::renderTabBarTab(QPainter *painter,
+     QRectF frameRect = rect;
+     QColor bgBrush;
+ 
++    // Material 3 "primary tabs": flat tabs, state layer on hover, 3px indicator under the active tab
++    if (north || south) {
++        const QColor primary = palette.color(QPalette::Highlight);
++        painter->setPen(Qt::NoPen);
++        if (!selected && enabled) {
++            qreal a = animated ? animation * 0.10 : (hovered ? 0.10 : 0.0);
++            if (a > 0.0) {
++                QRectF r = frameRect.adjusted(0, 0, 0, north ? -1 : 1);
++                painter->setBrush(alphaColor(primary, a));
++                painter->drawPath(roundedPath(r, north ? CornersTop : CornersBottom, 8));
++            }
++        } else if (selected) {
++            QRectF ind(frameRect.x() + 10, 0, frameRect.width() - 20, 3);
++            ind.moveTop(north ? frameRect.bottom() - 3 : frameRect.top());
++            QPainterPath ip = roundedPath(ind, north ? CornersTop : CornersBottom, 3);
++            painter->setBrush(primary);
++            painter->drawPath(ip);
++        }
++        return;
++    }
++
+     if (selected) {
+         // overlap border
+         // This covers just enough of the border, so that both the border and its
+diff --git a/kstyle/breezemetrics.h b/kstyle/breezemetrics.h
+index 7bb375b..ac8805e 100644
+--- a/kstyle/breezemetrics.h
++++ b/kstyle/breezemetrics.h
+@@ -125,7 +125,7 @@ static constexpr int Slider_ControlThickness = 20;
+ static constexpr int TabBar_TabMarginHeight = 4;
+ static constexpr int TabBar_TabMarginWidth = 8;
+ static constexpr int TabBar_TabMinWidth = 80;
+-static constexpr int TabBar_TabMinHeight = 30;
++static constexpr int TabBar_TabMinHeight = 36;
+ static constexpr int TabBar_TabItemSpacing = 8;
+ static constexpr int TabBar_TabOverlap = 1;
+ static constexpr int TabBar_BaseOverlap = 2;
+diff --git a/kstyle/breezestyle.cpp b/kstyle/breezestyle.cpp
+index 7ad8d79..d87f72a 100644
+--- a/kstyle/breezestyle.cpp
++++ b/kstyle/breezestyle.cpp
+@@ -39,6 +39,8 @@
+ #include <QGraphicsItem>
+ #include <QGraphicsProxyWidget>
+ #include <QGraphicsView>
++#include <QGraphicsScene>
++#include <QGraphicsWidget>
+ #include <QGroupBox>
+ #include <QItemDelegate>
+ #include <QLineEdit>
+@@ -331,12 +333,72 @@ Style::~Style()
+ }
+ 
+ //______________________________________________________________
++static bool isTranslucentSelectionApp()
++{
++    static const bool v = []() {
++        const QString n = QCoreApplication::applicationName();
++        return n == QLatin1String("dolphin") || n == QLatin1String("xdg-desktop-portal-kde") || n == QLatin1String("kdialog");
++    }();
++    return v;
++}
++
++class TextPaletteFixer : public QObject
++{
++public:
++    TextPaletteFixer(QGraphicsView *view, const QPalette &pal)
++        : QObject(view)
++        , m_view(view)
++        , m_pal(pal)
++    {
++        view->viewport()->installEventFilter(this);
++        view->installEventFilter(this);
++        apply();
++    }
++    void apply()
++    {
++        if (!m_view->scene()) {
++            return;
++        }
++        m_view->scene()->setPalette(m_pal);
++        const auto items = m_view->scene()->items();
++        for (auto it : items) {
++            if (it->isWidget()) {
++                static_cast<QGraphicsWidget *>(it)->setPalette(m_pal);
++            }
++        }
++    }
++    bool eventFilter(QObject *o, QEvent *e) override
++    {
++        if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::Show || e->type() == QEvent::Polish || e->type() == QEvent::PaletteChange) {
++            apply();
++        }
++        return QObject::eventFilter(o, e);
++    }
++
++private:
++    QGraphicsView *m_view;
++    QPalette m_pal;
++};
++
+ void Style::polish(QWidget *widget)
+ {
+     if (!widget) {
+         return;
+     }
+ 
++    // translucent selection: keep item text in normal text colour in every state (also while pressed)
++    if (isTranslucentSelectionApp()
++        && (qobject_cast<QAbstractItemView *>(widget) || qobject_cast<QAbstractScrollArea *>(widget) || widget->inherits("KItemListContainer"))) {
++        QPalette pal = widget->palette();
++        for (auto g : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
++            pal.setColor(g, QPalette::HighlightedText, pal.color(g, QPalette::Text));
++        }
++        widget->setPalette(pal);
++        if (auto gv = qobject_cast<QGraphicsView *>(widget)) {
++            new TextPaletteFixer(gv, pal);
++        }
++    }
++
+     // register widget to animations
+     _animations->registerWidget(widget);
+     _windowManager->registerWidget(widget);
+@@ -5187,6 +5249,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
+         }
+     }
+ 
++    // Dolphin (26.08+) paints selected item text with QPalette::Text, assuming a translucent
++    // selection (like breeze). Match that for its item lists so text stays readable.
++    static const bool isDolphin = isTranslucentSelectionApp();
++    if (isDolphin && selected && !hasCustomBackground) {
++        color.setAlphaF(mouseOver ? 0.40 : 0.32);
++    }
++
+     // Focus decoration
+     QColor focusColor = color;
+     if (!hasCustomBackground) {
+@@ -6402,7 +6471,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+         // icon mode
+         QIcon::Mode mode;
+         if (enabled) {
+-            mode = sunken ? QIcon::Selected : QIcon::Normal;
++            mode = (sunken && useStrongFocus) ? QIcon::Selected : QIcon::Normal;
+         } else {
+             mode = QIcon::Disabled;
+         }
+@@ -6429,7 +6498,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+         const ArrowOrientation orientation(reverseLayout ? ArrowLeft : ArrowRight);
+ 
+         // color
+-        const QColor arrowColor = _helper->arrowColor(palette, sunken ? QPalette::HighlightedText : QPalette::WindowText);
++        const QColor arrowColor = _helper->arrowColor(palette, (sunken && useStrongFocus) ? QPalette::HighlightedText : QPalette::WindowText);
+ 
+         // render
+         _helper->renderArrow(painter, arrowRect, arrowColor, orientation);
+@@ -6447,7 +6516,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+         painter->setFont(menuItemOption->font);
+ 
+         // color role
+-        QPalette::ColorRole role = sunken ? QPalette::HighlightedText : QPalette::WindowText;
++        // no solid highlight without strong focus: keep normal text colour while pressed
++        QPalette::ColorRole role = (sunken && useStrongFocus) ? QPalette::HighlightedText : QPalette::WindowText;
+ 
+         // locate accelerator and render
+         const int tabPosition(text.indexOf(QLatin1Char('\t')));
+@@ -7261,7 +7331,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
+     auto old = option->state;
+     // clear the State_HasFocus bit
+     const_cast<QStyleOption *>(option)->state &= ~State_HasFocus;
+-    ParentStyleClass::drawControl(CE_TabBarTabLabel, option, painter, widget);
++    if (const auto mtab = qstyleoption_cast<const QStyleOptionTab *>(option);
++        mtab && !isVerticalTab(mtab) && !isQtQuickControl(option, widget)) {
++        // Material 3: active tab text in primary, inactive in on-surface-variant
++        QStyleOptionTab copy(*mtab);
++        const bool sel = mtab->state & State_Selected;
++        const QColor c = sel ? mtab->palette.color(QPalette::Highlight)
++                             : _helper->alphaColor(mtab->palette.color(QPalette::WindowText), 0.88);
++        for (auto g : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
++            copy.palette.setColor(g, QPalette::WindowText, c);
++            copy.palette.setColor(g, QPalette::ButtonText, c);
++            copy.palette.setColor(g, QPalette::Text, c);
++        }
++        if (sel) {
++            copy.fontMetrics = mtab->fontMetrics;
++        }
++        ParentStyleClass::drawControl(CE_TabBarTabLabel, &copy, painter, widget);
++    } else {
++        ParentStyleClass::drawControl(CE_TabBarTabLabel, option, painter, widget);
++    }
+     const_cast<QStyleOption *>(option)->state = old;
+ 
+     // store rect and palette

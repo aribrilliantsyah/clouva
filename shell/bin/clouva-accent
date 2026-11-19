@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""clouva-accent - accent colour mode, like Windows: automatic (from wallpaper) or a manual colour.
+
+  clouva-accent status        -> "auto" or "#rrggbb"
+  clouva-accent auto          -> accent follows the wallpaper (kde-material-you-colors default)
+  clouva-accent set <#hex>    -> fixed accent; whole Material You palette is generated from it
+
+Writes `color = ...` into ~/.config/kde-material-you-colors/config.conf; the running
+clouva-kmyc service notices the change within ~1 s and re-themes everything.
+"""
+import os, re, sys
+CONF = os.path.expanduser("~/.config/kde-material-you-colors/config.conf")
+KEY = re.compile(r"^\s*color\s*=\s*(\S*)\s*$")
+
+def read():
+    try: return open(CONF, encoding="utf-8").read().splitlines()
+    except OSError: return ["[CUSTOM]"]
+
+def status():
+    for l in read():
+        m = KEY.match(l)
+        if m and m.group(1): return m.group(1).lower()
+    return "auto"
+
+def write(color):
+    lines = [l for l in read() if not KEY.match(l)]
+    if color:
+        i = next((n for n, l in enumerate(lines) if l.strip() == "[CUSTOM]"), None)
+        if i is None: lines.insert(0, "[CUSTOM]"); i = 0
+        lines.insert(i + 1, "color = " + color)
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    tmp = CONF + ".tmp"
+    open(tmp, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    os.replace(tmp, CONF)
+
+def main(a):
+    if not a or a[0] == "status": print(status()); return 0
+    if a[0] == "auto": write(None); print("auto"); return 0
+    if a[0] == "set" and len(a) > 1:
+        c = a[1].strip()
+        if re.fullmatch(r"[0-9a-fA-F]{6}", c): c = "#" + c
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", c): print("bad colour", file=sys.stderr); return 2
+        write(c.lower()); print(c.lower()); return 0
+    print(__doc__, file=sys.stderr); return 2
+
+sys.exit(main(sys.argv[1:]))

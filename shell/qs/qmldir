@@ -1,0 +1,41 @@
+singleton Cfg 1.0 Cfg.qml
+singleton Theme 1.0 Theme.qml
+singleton Stats 1.0 Stats.qml
+singleton BarTint 1.0 BarTint.qml
+singleton Weather 1.0 Weather.qml
+singleton Ui 1.0 Ui.qml
+singleton Notifs 1.0 Notifs.qml
+singleton Sys 1.0 Sys.qml
+singleton Clip 1.0 Clip.qml
+Icon 1.0 Icon.qml
+Module 1.0 Module.qml
+Chip 1.0 Chip.qml
+Toggle 1.0 Toggle.qml
+Slide 1.0 Slide.qml
+Txt 1.0 Txt.qml
+Tile 1.0 Tile.qml
+Popup 1.0 Popup.qml
+Spark 1.0 Spark.qml
+Bar 1.0 Bar.qml
+PopupHost 1.0 PopupHost.qml
+ModClock 1.0 ModClock.qml
+ModWeather 1.0 ModWeather.qml
+ModStat 1.0 ModStat.qml
+ModTray 1.0 ModTray.qml
+ModNotif 1.0 ModNotif.qml
+ModQuick 1.0 ModQuick.qml
+ClockPopup 1.0 ClockPopup.qml
+WeatherPopup 1.0 WeatherPopup.qml
+SysPopup 1.0 SysPopup.qml
+NotifPopup 1.0 NotifPopup.qml
+NotifCard 1.0 NotifCard.qml
+QuickPopup 1.0 QuickPopup.qml
+TrayMenu 1.0 TrayMenu.qml
+Toasts 1.0 Toasts.qml
+Settings 1.0 Settings.qml
+Row2 1.0 Row2.qml
+ModHub 1.0 ModHub.qml
+TrayPopup 1.0 TrayPopup.qml
+ModClip 1.0 ModClip.qml
+ClipPopup 1.0 ClipPopup.qml
+singleton Vpn 1.0 Vpn.qml

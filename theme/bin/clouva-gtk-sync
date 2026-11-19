@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""clouva-gtk-sync — feed the live Material You palette into the Clouva GTK theme.
+
+Source of truth (first that works):
+  1. /tmp/kde-material-you-colors-$USER.json  (full M3 scheme incl. surface-container tiers)
+  2. ~/.local/share/color-schemes/MaterialYou{Light,Dark}.colors  (approximation)
+
+Writes (only when content changes):
+  ~/.local/share/themes/Clouva/gtk-3.0/clouva-colors-{light,dark}.css
+  ~/.local/share/themes/Clouva/gtk-3.0/base.css, base-dark.css   (-> adw-gtk3 base, system or user copy)
+  ~/.local/share/themes/Clouva/gtk-4.0/clouva-colors.css        (light + @media dark)
+  ~/.local/share/themes/Clouva/gtk-4.0/base.css
+and makes sure ~/.config/gtk-4.0/gtk.css imports the Clouva layer (libadwaita apps).
+
+Light/dark: GTK3 picks gtk.css / gtk-dark.css via gtk-application-prefer-dark-theme (kde-gtk-config sets it
+from the active Plasma color scheme); GTK4 uses @media (prefers-color-scheme) so both palettes are written.
+
+Flags: --reload  force a live GTK theme reload even if nothing changed
+       --quiet
+Called from ~/.local/bin/clouva-on-change (kde-material-you-colors on_change_hook).
+"""
+import configparser, getpass, json, os, pathlib, subprocess, sys, tempfile, time
+
+HOME = pathlib.Path.home()
+THEME = HOME / ".local/share/themes/Clouva"
+JSON = pathlib.Path(tempfile.gettempdir()) / f"kde-material-you-colors-{getpass.getuser()}.json"
+SCHEMES = HOME / ".local/share/color-schemes"
+GTK4_USER = HOME / ".config/gtk-4.0/gtk.css"
+GTK4_IMPORT = "@import url('../../.local/share/themes/Clouva/gtk-4.0/clouva.css'); /* Clouva */"
+QUIET = "--quiet" in sys.argv
+
+
+def log(*a):
+    if not QUIET:
+        print("clouva-gtk-sync:", *a, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- palette sources
+def hx(c):
+    c = c.strip().lstrip("#")
+    if len(c) == 8:  # ARGB
+        c = c[2:]
+    return "#" + c.lower()
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t):  # t = weight of b
+    ra, rb = rgb(a), rgb(b)
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ra, rb))
+
+
+def from_json():
+    d = json.loads(JSON.read_text())
+    out = {}
+    for mode in ("light", "dark"):
+        s = dict(d["schemes"][mode])
+        for k in ("positive", "neutral"):
+            s[k] = d["custom"][k][mode]["color"].lower()
+            s["on_" + k] = d["custom"][k][mode]["onColor"].lower()
+        out[mode] = s
+    return out
+
+
+def from_colors():
+    """Approximate M3 roles from the KDE .colors files written by kde-material-you-colors."""
+    out = {}
+    for mode, name in (("light", "MaterialYouLight"), ("dark", "MaterialYouDark")):
+        cp = configparser.ConfigParser(strict=False, interpolation=None)
+        cp.optionxform = str
+        cp.read(SCHEMES / f"{name}.colors")
+
+        def g(sec, key):
+            v = cp[f"Colors:{sec}"][key]
+            return "#%02x%02x%02x" % tuple(int(x) for x in v.split(",")[:3]) if "," in v else hx(v)
+
+        sc, surf = g("Window", "BackgroundNormal"), g("View", "BackgroundNormal")
+        on_s, on_sv = g("View", "ForegroundNormal"), g("Window", "ForegroundNormal")
+        prim, on_p = g("Selection", "BackgroundNormal"), g("Selection", "ForegroundNormal")
+        dark = mode == "dark"
+        out[mode] = {
+            "surface": surf, "surfaceContainer": sc,
+            "surfaceContainerLowest": "#000000" if dark else "#ffffff",
+            "surfaceContainerLow": mix(surf, sc, 0.5),
+            "surfaceContainerHigh": g("Button", "BackgroundNormal"),
+            "surfaceContainerHighest": g("Button", "BackgroundAlternate"),
+            "onSurface": on_s, "onSurfaceVariant": on_sv,
+            "outline": mix(on_sv, sc, 0.35), "outlineVariant": mix(on_sv, sc, 0.65),
+            "primary": prim, "onPrimary": on_p,
+            "primaryContainer": mix(prim, sc, 0.55), "onPrimaryContainer": mix(prim, on_s, 0.5),
+            "secondaryContainer": mix(prim, sc, 0.75), "onSecondaryContainer": on_s,
+            "tertiaryContainer": mix(prim, sc, 0.6), "onTertiaryContainer": on_s,
+            "error": g("View", "ForegroundNegative"), "onError": surf,
+            "errorContainer": mix(g("View", "ForegroundNegative"), sc, 0.6), "onErrorContainer": on_s,
+            "inverseSurface": on_s, "inverseOnSurface": surf, "inversePrimary": mix(prim, surf, 0.5),
+            "positive": g("View", "ForegroundPositive"), "on_positive": surf,
+            "neutral": g("View", "ForegroundNeutral"), "on_neutral": surf,
+        }
+    return out
+
+
+def builtin():
+    """Baseline M3 palette (blue) used until kde-material-you-colors has generated one (fresh installs)."""
+    L = dict(surface="#faf9fd", surfaceContainer="#eeedf1", surfaceContainerLowest="#ffffff", surfaceContainerLow="#f4f3f7",
+             surfaceContainerHigh="#e8e7eb", surfaceContainerHighest="#e3e2e6", onSurface="#1a1b1f", onSurfaceVariant="#44474f",
+             outline="#74777f", outlineVariant="#c4c6d0", primary="#305f9f", onPrimary="#ffffff", primaryContainer="#d6e3ff",
+             onPrimaryContainer="#001b3e", secondaryContainer="#dae2f9", onSecondaryContainer="#131c2b",
+             tertiaryContainer="#fbd7fc", onTertiaryContainer="#29132d", error="#ba1a1a", onError="#ffffff",
+             errorContainer="#ffdad6", onErrorContainer="#410002", inverseSurface="#2f3033", inverseOnSurface="#f1f0f4",
+             inversePrimary="#aac7ff", positive="#1b6b3a", on_positive="#ffffff", neutral="#7a5900", on_neutral="#ffffff")
+    D = dict(surface="#121316", surfaceContainer="#1e1f23", surfaceContainerLowest="#0d0e11", surfaceContainerLow="#1a1b1f",
+             surfaceContainerHigh="#292a2d", surfaceContainerHighest="#343538", onSurface="#e3e2e6", onSurfaceVariant="#c4c6d0",
+             outline="#8e9099", outlineVariant="#44474f", primary="#aac7ff", onPrimary="#002f64", primaryContainer="#00468c",
+             onPrimaryContainer="#d6e3ff", secondaryContainer="#3f4759", onSecondaryContainer="#dae2f9",
+             tertiaryContainer="#573e5c", onTertiaryContainer="#fbd7fc", error="#ffb4ab", onError="#690005",
+             errorContainer="#93000a", onErrorContainer="#ffdad6", inverseSurface="#e3e2e6", inverseOnSurface="#2f3033",
+             inversePrimary="#305f9f", positive="#7fdb98", on_positive="#00391b", neutral="#f0c14b", on_neutral="#3f2e00")
+    return {"light": L, "dark": D}
+
+def palette():
+    try:
+        if JSON.exists():
+            return from_json(), "json"
+    except Exception as e:  # noqa: BLE001
+        log(f"json unreadable ({e}); falling back to .colors")
+    try:
+        return from_colors(), "colors"
+    except Exception as e:  # noqa: BLE001
+        log(f"no generated palette yet ({type(e).__name__}); using built-in baseline until kde-material-you-colors runs")
+        return builtin(), "builtin"
+
+# ---------------------------------------------------------------- role mapping
+def roles(s, dark):
+    """Map M3 roles -> libadwaita/adw-gtk3 named colors + gos_* extras."""
+    r = {
+        # M3 extras used by clouva.css
+        "gos_primary": s["primary"], "gos_on_primary": s["onPrimary"],
+        "gos_primary_container": s["primaryContainer"], "gos_on_primary_container": s["onPrimaryContainer"],
+        "gos_secondary_container": s["secondaryContainer"], "gos_on_secondary_container": s["onSecondaryContainer"],
+        "gos_tertiary_container": s["tertiaryContainer"], "gos_on_tertiary_container": s["onTertiaryContainer"],
+        "gos_surface": s["surface"],
+        "gos_sc_lowest": s["surfaceContainerLowest"], "gos_sc_low": s["surfaceContainerLow"],
+        "gos_sc": s["surfaceContainer"], "gos_sc_high": s["surfaceContainerHigh"],
+        "gos_sc_highest": s["surfaceContainerHighest"],
+        "gos_on_surface": s["onSurface"], "gos_on_surface_variant": s["onSurfaceVariant"],
+        "gos_outline": s["outline"], "gos_outline_variant": s["outlineVariant"],
+        "gos_inverse_surface": s["inverseSurface"], "gos_inverse_on_surface": s["inverseOnSurface"],
+        "gos_inverse_primary": s["inversePrimary"],
+        "gos_error_container": s["errorContainer"], "gos_on_error_container": s["onErrorContainer"],
+        # libadwaita / adw-gtk3 names
+        "accent_bg_color": s["primary"], "accent_fg_color": s["onPrimary"], "accent_color": s["primary"],
+        "destructive_bg_color": s["error"], "destructive_fg_color": s["onError"], "destructive_color": s["error"],
+        "error_bg_color": s["error"], "error_fg_color": s["onError"], "error_color": s["error"],
+        "success_bg_color": s["positive"], "success_fg_color": s["on_positive"], "success_color": s["positive"],
+        "warning_bg_color": s["neutral"], "warning_fg_color": s["on_neutral"], "warning_color": s["neutral"],
+        "window_bg_color": s["surfaceContainer"], "window_fg_color": s["onSurface"],
+        "view_bg_color": s["surfaceContainerHigh"] if dark else s["surface"], "view_fg_color": s["onSurface"],
+        "headerbar_bg_color": s["surfaceContainer"], "headerbar_fg_color": s["onSurface"],
+        "headerbar_backdrop_color": s["surfaceContainer"],
+        "headerbar_border_color": s["outlineVariant"],
+        "sidebar_bg_color": s["surfaceContainer"], "sidebar_fg_color": s["onSurface"],
+        "sidebar_backdrop_color": s["surfaceContainer"],
+        "secondary_sidebar_bg_color": s["surfaceContainerLow"], "secondary_sidebar_fg_color": s["onSurface"],
+        "secondary_sidebar_backdrop_color": s["surfaceContainerLow"],
+        "card_bg_color": s["surfaceContainerHighest"] if dark else s["surfaceContainerLowest"],
+        "card_fg_color": s["onSurface"],
+        "dialog_bg_color": s["surfaceContainerHigh"] if dark else s["surfaceContainerLow"],
+        "dialog_fg_color": s["onSurface"],
+        "popover_bg_color": s["surfaceContainerHighest"] if dark else s["surfaceContainerLowest"],
+        "popover_fg_color": s["onSurface"],
+        "thumbnail_bg_color": s["surfaceContainerHighest"] if dark else s["surfaceContainerLowest"],
+        "thumbnail_fg_color": s["onSurface"],
+        "overview_bg_color": s["surfaceContainerLow"], "overview_fg_color": s["onSurface"],
+        "active_toggle_bg_color": s["surfaceContainerHighest"] if dark else s["surfaceContainerLowest"],
+        "active_toggle_fg_color": s["onSurface"],
+        "panel_bg_color": s["inverseSurface"], "panel_fg_color": s["inverseOnSurface"],
+    }
+    alpha = "0.36" if dark else "0.08"
+    r.update({
+        "shade_color": f"rgba(0,0,0,{alpha})", "card_shade_color": f"rgba(0,0,0,{alpha})",
+        "popover_shade_color": f"rgba(0,0,0,{alpha})", "sidebar_shade_color": "rgba(0,0,0,0)",
+        "secondary_sidebar_shade_color": "rgba(0,0,0,0)",
+        "headerbar_shade_color": "rgba(0,0,0,0)", "headerbar_darker_shade_color": "rgba(0,0,0,0)",
+        "sidebar_border_color": "rgba(0,0,0,0)", "secondary_sidebar_border_color": "rgba(0,0,0,0)",
+        "scrollbar_outline_color": "rgba(0,0,0,0)",
+    })
+    return r
+
+
+CSSVAR = [  # libadwaita custom properties to re-point (GTK4 only)
+    "accent-bg-color", "accent-fg-color", "accent-color", "destructive-bg-color", "destructive-fg-color",
+    "destructive-color", "success-bg-color", "success-fg-color", "success-color", "warning-bg-color",
+    "warning-fg-color", "warning-color", "error-bg-color", "error-fg-color", "error-color",
+    "window-bg-color", "window-fg-color", "view-bg-color", "view-fg-color", "headerbar-bg-color",
+    "headerbar-fg-color", "headerbar-backdrop-color", "headerbar-border-color", "headerbar-shade-color",
+    "headerbar-darker-shade-color", "sidebar-bg-color", "sidebar-fg-color", "sidebar-backdrop-color",
+    "sidebar-border-color", "sidebar-shade-color", "secondary-sidebar-bg-color", "secondary-sidebar-fg-color",
+    "secondary-sidebar-backdrop-color", "secondary-sidebar-border-color", "secondary-sidebar-shade-color",
+    "card-bg-color", "card-fg-color", "card-shade-color", "dialog-bg-color", "dialog-fg-color",
+    "popover-bg-color", "popover-fg-color", "popover-shade-color", "thumbnail-bg-color", "thumbnail-fg-color",
+    "shade-color", "scrollbar-outline-color", "overview-bg-color", "overview-fg-color",
+    "active-toggle-bg-color", "active-toggle-fg-color",
+]
+
+
+def defines(r, indent=""):
+    return "".join(f"{indent}@define-color {k} {v};\n" for k, v in r.items())
+
+
+def root_vars(r):
+    lines = [f"  --{v}: {r[v.replace('-', '_')]};" for v in CSSVAR if v.replace("-", "_") in r]
+    return ":root {\n" + "\n".join(lines) + "\n}\n"
+
+
+HEADER = "/* generated by clouva-gtk-sync from the live Material You palette ({src}) — do not edit */\n"
+
+
+def base_dir():
+    for p in (pathlib.Path("/usr/share/themes/adw-gtk3"), HOME / ".local/share/themes/adw-gtk3"):
+        if (p / "gtk-3.0/gtk.css").exists():
+            return p
+    raise SystemExit("clouva-gtk-sync: adw-gtk3 base not found (install adw-gtk-theme)")
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.read_text() == text:
+        return False
+    path.write_text(text)
+    return True
+
+
+def ensure_gtk4_user_import():
+    GTK4_USER.parent.mkdir(parents=True, exist_ok=True)
+    cur = GTK4_USER.read_text() if GTK4_USER.exists() else ""
+    if "Clouva/gtk-4.0/clouva.css" in cur:
+        return False
+    # kde-gtk-config keeps "@import 'colors.css';" at the top; append after it (later = wins)
+    GTK4_USER.write_text(cur.rstrip("\n") + ("\n" if cur else "") + GTK4_IMPORT + "\n")
+    return True
+
+
+def current_gtk_theme():
+    try:
+        return subprocess.check_output(["qdbus6", "org.kde.kded6", "/modules/gtkconfig",
+                                        "org.kde.GtkConfig.gtkTheme"], text=True, timeout=5).strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def live_reload():
+    """GTK only re-reads theme CSS when the theme name changes: bounce through adw-gtk3."""
+    if current_gtk_theme() != "Clouva":
+        log("GTK theme is not Clouva; skipping live reload")
+        return
+    call = ["qdbus6", "org.kde.kded6", "/modules/gtkconfig", "org.kde.GtkConfig.setGtkTheme"]
+    subprocess.run(call + ["adw-gtk3"], capture_output=True, timeout=10)
+    time.sleep(0.6)
+    subprocess.run(call + ["Clouva"], capture_output=True, timeout=10)
+    log("live-reloaded GTK theme")
+
+
+def main():
+    pal, src = palette()
+    L, D = roles(pal["light"], False), roles(pal["dark"], True)
+    head = HEADER.format(src=src)
+    base = base_dir()
+    changed = False
+    changed |= write(THEME / "gtk-3.0/base.css", f"@import url('file://{base}/gtk-3.0/gtk.css');\n")
+    changed |= write(THEME / "gtk-3.0/base-dark.css", f"@import url('file://{base}/gtk-3.0/gtk-dark.css');\n")
+    changed |= write(THEME / "gtk-4.0/base.css", f"@import url('file://{base}/gtk-4.0/gtk.css');\n")
+    changed |= write(THEME / "gtk-3.0/clouva-colors-light.css", head + defines(L))
+    changed |= write(THEME / "gtk-3.0/clouva-colors-dark.css", head + defines(D))
+    gtk4 = (head + defines(L) + root_vars(L)
+            + "@media (prefers-color-scheme: dark) {\n" + defines(D, "  ")
+            + "  " + root_vars(D).replace("\n", "\n  ").rstrip() + "\n}\n")
+    changed |= write(THEME / "gtk-4.0/clouva-colors.css", gtk4)
+    changed |= ensure_gtk4_user_import()
+    log(f"palette from {src}; primary light {L['accent_bg_color']} dark {D['accent_bg_color']}; "
+        f"{'updated' if changed else 'unchanged'}")
+    if changed or "--reload" in sys.argv:
+        live_reload()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

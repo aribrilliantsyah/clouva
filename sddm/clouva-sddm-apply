@@ -1,0 +1,99 @@
+#!/usr/bin/python3
+"""clouva-sddm-apply — root helper, run through pkexec by clouva-lock-sync.
+
+  clouva-sddm-apply <stage-dir>
+
+Installs ONLY these files from <stage-dir> into /usr/share/sddm/themes/clouva:
+  bg-{light,dark}{,-blur}.jpg   (must be real JPEG files, < 12 MB)
+  theme.conf                    ([General] + whitelisted key=value, colours validated)
+Everything is read through O_NOFOLLOW file descriptors and validated in memory, so the
+user-owned stage dir cannot be used to read or write anything else. Written root-owned."""
+import os, re, sys, stat
+
+DST = "/usr/share/sddm/themes/clouva"
+BGS = {"bg-%s%s.jpg" % (n, s) for n in ("light", "dark") for s in ("", "-blur")}
+KEYS = {"variant", "primary", "onPrimary", "text", "field", "fieldHigh", "textVariant", "outline",
+        "error", "primaryContainer", "onPrimaryContainer", "scrim"}
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAXB = 12 * 1024 * 1024
+
+def die(m):
+    print("clouva-sddm-apply:", m, file=sys.stderr)
+    sys.exit(1)
+
+def read_regular(dfd, name):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAXB:
+            die("bad file: " + name)
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            return f.read(MAXB + 1)
+    finally:
+        os.close(fd)
+
+def check_conf(raw):
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        die("theme.conf not utf-8")
+    out = []
+    for ln in txt.splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        if ln == "[General]":
+            out.append(ln); continue
+        k, _, v = ln.partition("=")
+        if k not in KEYS:
+            die("key not allowed: " + k)
+        if k == "variant":
+            if v not in ("light", "dark"):
+                die("bad variant")
+        elif not HEX.match(v):
+            die("bad colour for " + k)
+        out.append(ln)
+    if not out or out[0] != "[General]":
+        die("theme.conf must start with [General]")
+    return ("\n".join(out) + "\n").encode()
+
+def put(name, data):
+    tmp = os.path.join(DST, "." + name + ".new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chown(tmp, 0, 0)
+    os.replace(tmp, os.path.join(DST, name))
+
+def main():
+    if len(sys.argv) != 2:
+        die("usage: clouva-sddm-apply <stage-dir>")
+    if os.geteuid() != 0:
+        die("must run as root (via pkexec)")
+    if not os.path.isdir(DST) or os.path.islink(DST):
+        die("SDDM theme clouva not installed")
+    try:
+        dfd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        die("stage dir: %s" % e)
+    files = {}
+    for name in BGS:
+        d = read_regular(dfd, name)
+        if d is None:
+            continue
+        if d[:3] != b"\xff\xd8\xff":
+            die("not a JPEG: " + name)
+        files[name] = d
+    raw = read_regular(dfd, "theme.conf")
+    if raw is not None:
+        files["theme.conf"] = check_conf(raw)
+    if not files:
+        die("nothing to install")
+    for n, d in files.items():
+        put(n, d)
+    print("installed:", " ".join(sorted(files)))
+
+main()

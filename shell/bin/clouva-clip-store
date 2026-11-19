@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Dipanggil oleh `wl-paste --watch`: simpan isi clipboard (stdin) ke riwayat cliphist.
+# Tidak pernah mengambil alih selection (beda dengan wl-clip-persist), jadi Ctrl+C
+# di app lain tidak terganggu. Lewati isi dari password manager.
+for m in $(wl-paste -l 2>/dev/null); do
+  case $m in x-kde-passwordManagerHint) exit 0 ;; esac
+done
+exec cliphist -max-items 200 store

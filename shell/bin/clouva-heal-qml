@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Clouva self-heal #3: rebuild the Qt5Compat.GraphicalEffects override (dock thumbnail tooltip:
+# rounded, bordered, no shadow) from the *system* module + theme/qml-override/dropshadow-tip.inc.
+# Result lives in ~/.local/opt/clouva-qml and is put on QML_IMPORT_PATH of plasma-plasmashell.
+# If the upstream DropShadow.qml no longer looks as expected, the override is removed (stock look).
+set -uo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+INC="${CLOUVA_QML_INC:-$HERE/../../theme/qml-override/dropshadow-tip.inc}"
+SYS=/usr/lib/qt6/qml/Qt5Compat/GraphicalEffects
+DST="$HOME/.local/opt/clouva-qml/Qt5Compat/GraphicalEffects"
+log() { echo "[heal-qml] $*"; }
+[ -f "$SYS/DropShadow.qml" ] || { log "system Qt5Compat missing; nothing to do"; exit 0; }
+[ -f "$INC" ] || { log "missing $INC"; exit 1; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+ok=1
+grep -q 'id: dbs' "$SYS/DropShadow.qml" || ok=0
+grep -q 'property alias transparentBorder: dbs.transparentBorder' "$SYS/DropShadow.qml" || ok=0
+[ "$(tail -n1 "$SYS/DropShadow.qml")" = "}" ] || ok=0
+if [ $ok != 1 ]; then
+  log "upstream DropShadow.qml changed; removing override (stock tooltip will be used)"
+  rm -rf "$HOME/.local/opt/clouva-qml"; exit 0
+fi
+{ sed '$d' "$SYS/DropShadow.qml" | sed 's/^import QtQuick$/import QtQuick\nimport QtQuick.Effects/'; cat "$INC"; } > "$T/DropShadow.qml"
+grep -q '^import QtQuick.Effects' "$T/DropShadow.qml" || { log "import patch failed"; exit 1; }
+sed '/^prefer /d' "$SYS/qmldir" > "$T/qmldir"
+if [ -f "$DST/DropShadow.qml" ] && [ ! -L "$DST/DropShadow.qml" ] && cmp -s "$T/DropShadow.qml" "$DST/DropShadow.qml" && cmp -s "$T/qmldir" "$DST/qmldir"; then
+  log "up to date"; exit 0
+fi
+rm -rf "$HOME/.local/opt/clouva-qml.new"; N="$HOME/.local/opt/clouva-qml.new/Qt5Compat/GraphicalEffects"; mkdir -p "$N"
+for f in "$SYS"/*; do
+  b="$(basename "$f")"
+  case "$b" in DropShadow.qml|qmldir) ;; *) ln -s "$f" "$N/$b";; esac
+done
+cp "$T/DropShadow.qml" "$T/qmldir" "$N/"
+rm -rf "$HOME/.local/opt/clouva-qml"; mv "$HOME/.local/opt/clouva-qml.new" "$HOME/.local/opt/clouva-qml"
+log "rebuilt from $(pacman -Q qt6-5compat 2>/dev/null || echo system)"

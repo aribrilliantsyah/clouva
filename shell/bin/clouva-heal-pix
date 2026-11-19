@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Clouva self-heal #4: keep the KWin-authorised interpreter copy in sync with the system python
+# (a python upgrade would otherwise leave a stale binary that no longer finds its libpython).
+# Also (re)writes ~/.local/share/applications/org.clouva.pix.desktop which authorises ScreenShot2.
+set -uo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+TPL="$HERE/../templates/org.clouva.pix.desktop.in"
+PIX="$HOME/.local/opt/clouva/clouva-pix"
+DESK="$HOME/.local/share/applications/org.clouva.pix.desktop"
+PY="$(readlink -f "$(command -v python3)")" || exit 0
+mkdir -p "$(dirname "$PIX")" "$(dirname "$DESK")"
+if ! cmp -s "$PY" "$PIX"; then
+  cp -f "$PY" "$PIX.new" && chmod 755 "$PIX.new" && mv -f "$PIX.new" "$PIX"
+  echo "[heal-pix] refreshed from $PY"
+fi
+sed "s|@HOME@|$HOME|g" "$TPL" > "$DESK.new"
+cmp -s "$DESK.new" "$DESK" && rm -f "$DESK.new" || { mv -f "$DESK.new" "$DESK"; echo "[heal-pix] desktop entry updated"; }

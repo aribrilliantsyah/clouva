@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Clouva Quick Settings "Caffeine": keep screen awake + block sleep via kde-inhibit.
+# usage: clouva-caffeine on|off|toggle|status
+pidf="${XDG_RUNTIME_DIR:-/tmp}/clouva-caffeine.pid"
+unit=clouva-caffeine.service
+alive() { systemctl --user is-active --quiet "$unit"; }
+on()  { alive && return; systemd-run --user --quiet --collect --unit=clouva-caffeine kde-inhibit --power --screenSaver sleep infinity >/dev/null 2>&1; sleep 0.3; }
+off() { systemctl --user stop "$unit" 2>/dev/null; }
+case "${1:-status}" in
+  on) on ;; off) off ;;
+  toggle) if alive; then off; else on; fi ;;
+  status) alive && echo on || echo off ;;
+esac

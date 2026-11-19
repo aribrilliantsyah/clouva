@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""GTK3 test window (file-manager / dialog-like) for Clouva verification."""
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+w = Gtk.Window(title="Files — GTK3"); w.set_default_size(900, 560)
+hb = Gtk.HeaderBar(show_close_button=True, title="Documents", subtitle="GTK3 · adw-gtk3 + Clouva")
+hb.pack_start(Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON))
+hb.pack_end(Gtk.MenuButton(image=Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON)))
+w.set_titlebar(hb)
+paned = Gtk.Paned()
+side = Gtk.PlacesSidebar(); side.set_size_request(220, -1); paned.pack1(side, False, False)
+v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=20)
+se = Gtk.SearchEntry(placeholder_text="Search files")
+v.pack_start(se, False, False, 0)
+row = Gtk.Box(spacing=8)
+row.pack_start(Gtk.Button(label="New folder"), False, False, 0)
+b = Gtk.Button(label="Upload"); b.get_style_context().add_class("suggested-action"); row.pack_start(b, False, False, 0)
+d = Gtk.Button(label="Delete"); d.get_style_context().add_class("destructive-action"); row.pack_start(d, False, False, 0)
+sw = Gtk.Switch(active=True); row.pack_end(sw, False, False, 0); row.pack_end(Gtk.Label(label="Show hidden"), False, False, 0)
+v.pack_start(row, False, False, 0)
+e = Gtk.Entry(text="Quarterly report.odt"); v.pack_start(e, False, False, 0)
+combo = Gtk.ComboBoxText(); [combo.append_text(x) for x in ("Name", "Size", "Modified")]; combo.set_active(0)
+h2 = Gtk.Box(spacing=12); h2.pack_start(combo, False, False, 0)
+h2.pack_start(Gtk.CheckButton(label="Folders first", active=True), False, False, 0)
+h2.pack_start(Gtk.RadioButton(label="Grid"), False, False, 0)
+sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1); sc.set_value(55); sc.set_draw_value(False); sc.set_hexpand(True)
+h2.pack_start(sc, True, True, 0)
+v.pack_start(h2, False, False, 0)
+store = Gtk.ListStore(str, str, str)
+for r in [("Notes.md", "4 KB", "Today"), ("Wallpaper.png", "3.1 MB", "Yesterday"), ("Budget.ods", "22 KB", "Mon"), ("Trip.pdf", "880 KB", "Oct 6")]:
+    store.append(r)
+tv = Gtk.TreeView(model=store)
+for i, t in enumerate(["Name", "Size", "Modified"]):
+    tv.append_column(Gtk.TreeViewColumn(t, Gtk.CellRendererText(), text=i))
+tv.get_selection().select_path(1)
+scw = Gtk.ScrolledWindow(); scw.add(tv); scw.set_vexpand(True); v.pack_start(scw, True, True, 0)
+pb = Gtk.ProgressBar(fraction=0.6); v.pack_start(pb, False, False, 0)
+paned.pack2(v, True, False)
+w.add(paned)
+w.connect("destroy", Gtk.main_quit); w.show_all(); Gtk.main()

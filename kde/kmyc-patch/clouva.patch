@@ -1,0 +1,65 @@
+diff -ru a/main.py b/main.py
+--- a/main.py
++++ b/main.py
+@@ -529,6 +529,7 @@
+             plugin_watcher.changed
+             or source_watcher.changed
+             or wallpaper_modified.changed
++            or (light_mode_watcher.changed and not first_run)  # Clouva: re-pick light/dark wallpaper variant + re-extract accent on mode switch
+         )
+ 
+         # stop applying theme until plugin changes (for screenshot)
+diff -ru a/utils/plasma_utils.py b/utils/plasma_utils.py
+--- a/utils/plasma_utils.py
++++ b/utils/plasma_utils.py
+@@ -108,18 +108,15 @@
+ 
+ 
+ def kde_globals_light():
+-    kdeglobals = configparser.ConfigParser()
+-    if os.path.exists(settings.KDE_GLOBALS):
+-        try:
+-            kdeglobals.read(settings.KDE_GLOBALS)
+-            if "General" in kdeglobals:
+-                general = kdeglobals["General"]
+-                if "ColorScheme" in general:
+-                    if "MaterialYouLight" in general["ColorScheme"]:
+-                        return True
+-        except Exception as e:
+-            logging.error(f"Error:\n{e}")
+-
++    # Clouva: plasma-apply-lookandfeel keeps ColorScheme in ~/.config/kdedefaults/kdeglobals, not kdeglobals;
++    # kreadconfig6 sees the merged result (stock code read only kdeglobals and so always answered "dark").
++    import subprocess
++    try:
++        out = subprocess.run(["kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme"],
++                             capture_output=True, text=True, timeout=5).stdout.strip()
++        return "MaterialYouLight" in out
++    except Exception as e:
++        logging.error(f"Error:\n{e}")
+     return False
+ 
+ 
+diff -ru a/utils/wallpaper_utils.py b/utils/wallpaper_utils.py
+--- a/utils/wallpaper_utils.py
++++ b/utils/wallpaper_utils.py
+@@ -24,6 +24,9 @@
+         self._file = config.read("file")
+         self._color = config.read("color")
+         self._light = config.read("light")
++        if self._light is None:  # Clouva: follow the live Plasma colour scheme so dual packs pick images_dark in dark mode and images in light mode
++            from kde_material_you_colors.utils import plasma_utils as _pu
++            self._light = _pu.kde_globals_light()
+         self._plugin = None
+         self._type = None
+         self._source = None
+@@ -208,6 +211,9 @@
+         self._file = config.read("file")
+         self._color = config.read("color")
+         self._light = config.read("light")
++        if self._light is None:  # Clouva: follow the live Plasma colour scheme so dual packs pick images_dark in dark mode and images in light mode
++            from kde_material_you_colors.utils import plasma_utils as _pu
++            self._light = _pu.kde_globals_light()
+         self._plugin = None
+         self._type = None
+         self._source = None

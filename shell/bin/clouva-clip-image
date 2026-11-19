@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Dipanggil oleh `wl-paste --type image/png --watch`: simpan gambar ke cliphist, lalu
+# ambil alih selection dengan wl-copy supaya gambar tetap bisa di-paste walau app sumber
+# (mis. Spectacle) sudah crash/tutup. Hanya untuk gambar; teks tidak disentuh.
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+[ -s "$tmp" ] || exit 0
+for m in $(wl-paste -l 2>/dev/null); do
+  case $m in x-kde-passwordManagerHint) exit 0 ;; esac
+done
+sum=$(sha256sum < "$tmp" | cut -d' ' -f1)
+state=${XDG_RUNTIME_DIR:-/tmp}/clouva-clip-image.sum
+now=$(date +%s%N)
+# Loop guard: our own wl-copy re-announces the same image within a moment -> ignore only that echo.
+# (A later, genuine re-copy of the same image must still be taken over, otherwise it dies with the source app.)
+read -r last_sum last_ns < "$state" 2>/dev/null
+if [ "$last_sum" = "$sum" ] && [ -n "$last_ns" ] && [ $(( (now - last_ns) / 1000000 )) -lt 1500 ]; then exit 0; fi
+echo "$sum $now" > "$state"
+cliphist -max-items 200 store < "$tmp"
+setsid -f wl-copy --type image/png < "$tmp" >/dev/null 2>&1

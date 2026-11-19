@@ -1,0 +1,5 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": { "Id": "org.clouva.material.light", "Name": "Material Light", "Description": "Breeze + Material You (muted) + Papirus + Klassy", "License": "GPLv2+", "Authors": [{"Name": "ordinary"}] },
+  "X-Plasma-APIVersion": "2"
+}

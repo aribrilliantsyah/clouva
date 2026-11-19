@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper (Clouva)
+Comment=Pick a wallpaper; colours follow it
+Exec=clouva-wallpaper
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;
+StartupNotify=false

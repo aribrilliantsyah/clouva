@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""clouva-themefade — smooth light/dark + wallpaper-recolor transition for KDE Plasma (Wayland).
+
+  clouva-themefade [options] -- <cmd...>        run cmd under a frozen overlay, then reveal
+  clouva-themefade [options] --wallpaper <path|wallpaper-package>
+
+How: screenshot the screen (spectacle) -> show it as a click-through layer-shell Overlay window
+(above panels) -> run the command -> wait until the change settled (kdeglobals ColorScheme + quiet
+period; for wallpapers: the kde-material-you-colors hook marker ~/.cache/clouva-colors-done)
+-> reveal the new state (crossfade or circular reveal) -> quit. If anything fails the command is
+still run and the overlay never outlives it (watchdog).
+
+Options:
+  --mode fade|circle     reveal style (default fade)
+  --origin X,Y|corner    circle centre in screen px (default: screen centre; corner = top-right)
+  --output NAME          screen to cover (default eDP-1, else primary)
+  --duration MS          reveal duration (default 700)
+  --settle MS            quiet period after the change (default 500)
+  --wait auto|scheme|marker|none   what "settled" means (default auto)
+  --timeout S            max seconds waiting for settle (default 12)
+  --hold MS              extra hold before reveal (debug)
+  --shot-dir DIR         where the temp screenshot goes (default $XDG_RUNTIME_DIR)
+  --keep-shot            keep the screenshot file (debug)
+"""
+import os, sys, time, glob, shlex, signal, configparser
+
+HOME = os.path.expanduser("~")
+MARKER = os.path.join(HOME, ".cache", "clouva-colors-done")
+KDEGLOBALS = os.path.join(HOME, ".config", "kdeglobals")
+QML = os.path.join(os.path.dirname(os.path.realpath(__file__)), "clouva-themefade.qml")
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "clouva-themefade.lock")
+
+
+def usage(rc=2):
+    print(__doc__, file=sys.stderr)
+    sys.exit(rc)
+
+
+def parse(argv):
+    o = dict(mode="fade", origin=None, output="eDP-1", duration=700, settle=500, wait="auto",
+             timeout=12.0, hold=0, shot_dir=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+             keep=False, wallpaper=None, cmd=[])
+    if "--" in argv:
+        i = argv.index("--")
+        argv, o["cmd"] = argv[:i], argv[i + 1:]
+    it = iter(argv)
+    for a in it:
+        try:
+            if a in ("-h", "--help"): usage(0)
+            elif a == "--mode": o["mode"] = next(it)
+            elif a == "--origin":
+                v = next(it)
+                o["origin"] = "corner" if v == "corner" else tuple(float(x) for x in v.split(","))
+            elif a == "--output": o["output"] = next(it)
+            elif a == "--duration": o["duration"] = int(next(it))
+            elif a == "--settle": o["settle"] = int(next(it))
+            elif a == "--wait": o["wait"] = next(it)
+            elif a == "--timeout": o["timeout"] = float(next(it))
+            elif a == "--hold": o["hold"] = int(next(it))
+            elif a == "--shot-dir": o["shot_dir"] = next(it)
+            elif a == "--keep-shot": o["keep"] = True
+            elif a == "--wallpaper": o["wallpaper"] = os.path.expanduser(next(it))
+            else: usage()
+        except (StopIteration, ValueError):
+            usage()
+    if o["mode"] not in ("fade", "circle"): usage()
+    if o["wallpaper"]:
+        o["cmd"] = ["plasma-apply-wallpaperimage", o["wallpaper"]]
+        if o["wait"] == "auto": o["wait"] = "marker"
+    if not o["cmd"]: usage()
+    if o["wait"] == "auto":
+        joined = " ".join(o["cmd"])
+        o["wait"] = "scheme" if ("lookandfeel" in joined or "colorscheme" in joined) else "none"
+    return o
+
+
+KDEDEFAULTS = os.path.join(HOME, ".config", "kdedefaults", "kdeglobals")
+
+def scheme():
+    """plasma-apply-lookandfeel writes ColorScheme to kdedefaults/kdeglobals (kdeglobals itself
+    only has it after a manual pick), so look at both - the old code read '' forever and always
+    waited out the 5 s fallback."""
+    for f in (KDEGLOBALS, KDEDEFAULTS):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                grp = ""
+                for l in fh:
+                    l = l.strip()
+                    if l.startswith("["): grp = l
+                    elif grp == "[General]" and l.startswith("ColorScheme="):
+                        return l.split("=", 1)[1]
+        except OSError:
+            pass
+    return ""
+
+
+def mtime(p):
+    try: return os.stat(p).st_mtime_ns
+    except OSError: return 0
+
+
+def png_complete(path):
+    """spectacle writes async: a finished PNG ends with the IEND chunk."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(-8, 2)
+            return f.read(8) == b"IEND\xaeB`\x82"
+    except OSError:
+        return False
+
+
+def plain_run(cmd):
+    """No overlay: just run the command."""
+    os.execvp(cmd[0], cmd)
+
+
+def main():
+    o = parse(sys.argv[1:])
+    cmd = o["cmd"]
+
+    # one overlay at a time; a concurrent call just runs its command without transition
+    import fcntl
+    lockf = open(LOCK, "w")
+    try:
+        fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        plain_run(cmd)
+
+    if not os.environ.get("WAYLAND_DISPLAY") or not os.path.exists(QML):
+        plain_run(cmd)
+    os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+    from PySide6.QtCore import QObject, Signal, Slot, Property, QProcess, QTimer, QUrl, QElapsedTimer
+    from PySide6.QtGui import QGuiApplication, QImage
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickImageProvider
+
+    app = QGuiApplication(sys.argv[:1])
+    app.setApplicationName("clouva-themefade")
+    app.setDesktopFileName("clouva-themefade")
+    log = lambda *a: print("[themefade]", *a, file=sys.stderr, flush=True)
+
+    screens = app.screens()
+    scr = next((s for s in screens if s.name() == o["output"]), app.primaryScreen())
+    geo = scr.geometry()
+    if o["origin"] == "corner":
+        ox, oy = geo.width(), 0           # top-right corner (where Quick Settings lives)
+    else:
+        ox, oy = o["origin"] if o["origin"] else (geo.width() / 2, geo.height() / 2)
+    # origin is given in global coords -> make it screen-local
+    if o["origin"] and o["origin"] != "corner":
+        ox, oy = ox - geo.x(), oy - geo.y()
+
+    shot = os.path.join(o["shot_dir"], "clouva-themefade-%d-%d.png" % (os.getpid(), int(time.time() * 1000)))
+    state = dict(proc=None, done=False, quitting=False)
+
+    class Bridge(QObject):
+        revealRequested = Signal()
+        imageChanged = Signal()
+        progressChanged = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self._image = ""
+            self._progress = 0.0
+
+        @Property(float, notify=progressChanged)
+        def progress(self): return self._progress
+        def set_progress(self, v):
+            v = max(0.0, min(1.0, v))
+            if abs(v - self._progress) > 0.001:
+                self._progress = v; self.progressChanged.emit()
+        @Property(str, constant=True)
+        def label(self):
+            if o["wallpaper"]: return "Changing wallpaper"
+            if "lookandfeel" in " ".join(o["cmd"]) or "colorscheme" in " ".join(o["cmd"]): return "Switching theme"
+            return "Applying changes"
+
+        @Property(str, notify=imageChanged)
+        def image(self): return self._image
+        @Property(str, constant=True)
+        def mode(self): return o["mode"]
+        @Property(str, constant=True)
+        def output(self): return scr.name()
+        @Property(float, constant=True)
+        def originX(self): return ox
+        @Property(float, constant=True)
+        def originY(self): return oy
+        @Property(int, constant=True)
+        def duration(self): return o["duration"]
+
+        @Slot()
+        def overlayReady(self): on_overlay_ready()
+        @Slot()
+        def revealFinished(self): finish(0)
+
+    bridge = Bridge()
+    engine = QQmlApplicationEngine()
+
+    class ShotProvider(QQuickImageProvider):
+        def __init__(self):
+            super().__init__(QQuickImageProvider.Image)
+        def requestImage(self, id, size, requested):
+            return state["img"]
+    provider = ShotProvider()
+    engine.addImageProvider("shot", provider)
+
+    def cleanup_shot():
+        if not o["keep"]:
+            try: os.unlink(shot)
+            except OSError: pass
+
+    def finish(rc):
+        if state["quitting"]: return
+        state["quitting"] = True
+        cleanup_shot()
+        app.exit(rc)
+
+    # ---- fallback: run the command with no overlay, then quit
+    def fallback(reason):
+        log("no transition:", reason)
+        if state["proc"] is not None:
+            return
+        p = QProcess(); state["proc"] = p
+        p.setProcessChannelMode(QProcess.ForwardedChannels)
+        p.finished.connect(lambda *_: finish(0))
+        p.start(cmd[0], cmd[1:])
+
+    # ---- 4. settle + reveal
+    clock = QElapsedTimer()
+
+    def start_reveal():
+        if state.get("ptimer"): state["ptimer"].stop()
+        bridge.set_progress(1.0)            # bar fills, then the reveal starts
+        QTimer.singleShot(160 + o["hold"], bridge.revealRequested.emit)
+
+    def watch_settle():
+        before_scheme = state["scheme0"]
+        t_exit = time.monotonic()
+        marker0 = state["marker0"]
+        last = {"mt": mtime(KDEGLOBALS) + mtime(KDEDEFAULTS), "t": time.monotonic()}
+        poll = QTimer(); state["poll"] = poll
+        poll.setInterval(40)
+
+        def tick():
+            now = time.monotonic()
+            m = mtime(KDEGLOBALS) + mtime(KDEDEFAULTS)
+            if m != last["mt"]:
+                last["mt"], last["t"] = m, now
+            quiet_ms = (now - max(last["t"], t_exit)) * 1000
+            waited = now - t_exit
+            ok = True
+            if o["wait"] == "scheme":
+                # scheme must flip (unless it never will: give up after 5s and fall through)
+                ok = scheme() != before_scheme or waited > 5
+            elif o["wait"] == "marker":
+                mk = mtime(MARKER)
+                ok = mk > marker0
+                if ok:
+                    last["t"] = max(last["t"], mk / 1e9 if False else last["t"])
+                    state.setdefault("marker_seen", now)
+                    quiet_ms = min(quiet_ms, (now - state["marker_seen"]) * 1000)
+            if ok and quiet_ms >= o["settle"]:
+                poll.stop(); log("settled after %.2fs" % waited); start_reveal()
+            elif waited > o["timeout"]:
+                poll.stop(); log("settle timeout after %.1fs" % waited); start_reveal()
+
+        poll.timeout.connect(tick)
+        poll.start()
+
+    def run_command():
+        state["scheme0"] = scheme()
+        state["marker0"] = mtime(MARKER)
+        p = QProcess(); state["proc"] = p
+        p.setProcessChannelMode(QProcess.ForwardedChannels)
+        def fin(code, status):
+            log("command exit", code, "after %dms" % clock.elapsed())
+            watch_settle()
+        p.finished.connect(fin)
+        p.errorOccurred.connect(lambda e: (log("command error", e), watch_settle()))
+        p.start(cmd[0], cmd[1:])
+
+    def on_overlay_ready():
+        if state.get("cmd_started"): return
+        state["cmd_started"] = True
+        clock.start()
+        pt = QTimer(); state["ptimer"] = pt; pt.setInterval(50)
+        # estimated progress: eases toward 90% (real duration unknown), jumps to 100% when settled
+        pt.timeout.connect(lambda: bridge.set_progress(0.92 * (1 - 2.718281828 ** (-clock.elapsed() / 1400.0))))
+        pt.start()
+        log("overlay up, running", shlex.join(cmd))
+        run_command()
+
+    # ---- 1/2. screenshot then overlay
+    def load_and_show():
+        img = QImage(shot)
+        if img.isNull():
+            return False
+        bridge._image = QUrl.fromLocalFile(shot).toString()
+        bridge.imageChanged.emit()          # overlay window already loaded (transparent) -> reveals it
+        return True
+
+    # ---- fast path: KWin ScreenShot2 raw frame (~40ms) instead of spectacle (~2.5s).
+    # KWin authorises by executable -> org.clouva.themefade.desktop (Exec=/usr/bin/gdbus,
+    # X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2); installed by install.sh.
+    def take_shot_fast():
+        import subprocess, re
+        raw = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "clouva-themefade-%d.raw" % os.getpid())
+        t0 = time.monotonic()
+        try:
+            r = subprocess.run(["sh", "-c", 'exec gdbus call --session --dest org.kde.KWin '
+                                "--object-path /org/kde/KWin/ScreenShot2 "
+                                "--method org.kde.KWin.ScreenShot2.CaptureScreen \"$1\" '{}' 3 3>\"$2\"",
+                                "sh", scr.name(), raw],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               timeout=3, stdin=subprocess.DEVNULL)
+            meta = r.stdout
+            g = lambda k: int(re.search(r"'%s': <(?:uint32 )?(\d+)>" % k, meta).group(1))
+            w, h, stride, fmt = g("width"), g("height"), g("stride"), g("format")
+            need = stride * h
+            for _ in range(200):                      # KWin finishes writing just after the reply
+                if os.path.getsize(raw) >= need: break
+                time.sleep(0.005)
+            data = open(raw, "rb").read(need)
+            os.unlink(raw)
+            if len(data) < need: return False
+            fmts = {5: QImage.Format_ARGB32, 6: QImage.Format_ARGB32_Premultiplied, 4: QImage.Format_RGB32}
+            if fmt not in fmts: return False
+            img = QImage(data, w, h, stride, fmts[fmt]).copy()
+            img.setDevicePixelRatio(1.0)
+            state["img"] = img
+            log("screenshot(kwin) %.0fms" % ((time.monotonic() - t0) * 1000))
+            return True
+        except Exception as e:
+            log("fast screenshot failed:", e)
+            try: os.unlink(raw)
+            except OSError: pass
+            return False
+
+    MAP_WAIT = int(os.environ.get("THEMEFADE_MAP_WAIT", "380"))   # ms: let KWin window-open animation finish while the surface is still transparent
+
+    def take_shot():
+        bridge._image = ""
+        engine.rootContext().setContextProperty("bridge", bridge)
+        engine.load(QUrl.fromLocalFile(QML))
+        if not engine.rootObjects():
+            fallback("overlay QML failed to load")
+            return
+        QTimer.singleShot(MAP_WAIT, grab_and_show)
+
+    def grab_and_show():
+        if take_shot_fast():
+            bridge._image = "image://shot/frame"
+            bridge.imageChanged.emit()
+            return
+        fallback_spectacle()
+
+    def fallback_spectacle():
+        sp = QProcess(); state["spectacle"] = sp
+        sp.setProcessChannelMode(QProcess.MergedChannels)
+        t0 = time.monotonic()
+        poll = QTimer(); state["shotpoll"] = poll
+        poll.setInterval(15)
+        seen = {"size": -1, "n": 0}
+
+        def tick():
+            if time.monotonic() - t0 > 8:
+                poll.stop(); sp.kill(); fallback("screenshot timeout"); return
+            try: sz = os.stat(shot).st_size
+            except OSError: return
+            # wait for the async write to finish: size stable over 2 polls and image decodes
+            if sz > 0 and sz == seen["size"]:
+                seen["n"] += 1
+                if seen["n"] >= 2 and png_complete(shot) and not QImage(shot).isNull():
+                    poll.stop(); log("screenshot %.0fms" % ((time.monotonic() - t0) * 1000))
+                    if not load_and_show(): fallback("screenshot unreadable")
+            else:
+                seen["size"], seen["n"] = sz, 0
+
+        poll.timeout.connect(tick); poll.start()
+        sp.start("spectacle", ["-b", "-n", "-f", "-o", shot])
+
+    # watchdog: overlay can never outlive the sequence
+    wd = QTimer(); wd.setSingleShot(True); wd.setInterval(int((o["timeout"] + 25) * 1000))
+    wd.timeout.connect(lambda: (log("watchdog"), finish(1))); wd.start()
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, lambda *_: finish(1))
+    sigt = QTimer(); sigt.setInterval(200); sigt.timeout.connect(lambda: None); sigt.start()  # let py signals run
+
+    os.makedirs(o["shot_dir"], exist_ok=True)
+    QTimer.singleShot(0, take_shot)
+    rc = app.exec()
+    # command may still be running only on abnormal exits; never kill it (change must complete)
+    cleanup_shot()
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

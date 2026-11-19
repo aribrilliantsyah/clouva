@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""clouva-agy — Antigravity CLI (agy) bridge for the Clouva "C" hub.
+
+Usage: clouva-agy <chat|web|image> [--conv ID] [--out DIR] -- PROMPT...
+Prints ONE JSON object on stdout:
+  {"ok": bool, "text": str, "conv": str, "image": str, "error": str}
+
+  chat   plain conversation (continue with --conv ID returned by the last call)
+  web    same, but the prompt asks agy to search the web and cite sources
+  image  asks agy to generate an image and save it under --out
+         (default ~/Pictures/Clouva); "image" is the saved file path
+
+agy runs headless (`agy -p ... --output-format json`) from a neutral cwd.
+Only image mode auto-approves tool permissions (needed to write the file) and
+only gets write access to the output dir via --add-dir.
+"""
+import json, os, re, shutil, subprocess, sys, time
+
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+def agy_bin():
+    for c in (shutil.which("agy"), os.path.expanduser("~/.local/bin/agy")):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+def out(**kw):
+    d = {"ok": False, "text": "", "conv": "", "image": "", "error": ""}
+    d.update(kw)
+    print(json.dumps(d, ensure_ascii=False))
+    return 0 if d["ok"] else 1
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or "--" not in argv:
+        return out(error="usage: clouva-agy <chat|web|image> [--conv ID] [--out DIR] -- PROMPT")
+    sep = argv.index("--")
+    head, prompt = argv[:sep], " ".join(argv[sep + 1:]).strip()
+    mode = head[0] if head else "chat"
+    conv, outdir = "", os.path.expanduser("~/Pictures/Clouva")
+    i = 1
+    while i < len(head):
+        if head[i] == "--conv" and i + 1 < len(head): conv = head[i + 1]; i += 2
+        elif head[i] == "--out" and i + 1 < len(head): outdir = os.path.expanduser(head[i + 1]); i += 2
+        else: i += 1
+    if not prompt:
+        return out(error="empty prompt")
+    agy = agy_bin()
+    if not agy:
+        return out(error="agy (Antigravity CLI) not found")
+
+    cwd = os.path.expanduser("~/.cache/clouva-agy")
+    os.makedirs(cwd, exist_ok=True)
+    args = [agy, "-p", "", "--output-format", "json"]
+    target = ""
+    if mode == "web":
+        prompt = ("Use web search to answer. Be concise, answer in the user's language, "
+                  "and list the source URLs at the end.\n\nQuestion: " + prompt)
+    elif mode == "image":
+        os.makedirs(outdir, exist_ok=True)
+        target = os.path.join(outdir, time.strftime("img-%Y%m%d-%H%M%S") + ".png")
+        prompt = ("Generate an image with your image generation tool for this request: " + prompt +
+                  "\nSave the final image as a PNG at exactly this path: " + target +
+                  "\nReply with ONLY that file path on the last line.")
+        args += ["--add-dir", outdir, "--dangerously-skip-permissions"]
+    args[2] = prompt
+    if conv and mode != "image":
+        args += ["--conversation", conv]
+
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, cwd=cwd,
+                           timeout=int(os.environ.get("CLOUVA_AGY_TIMEOUT", "400")))
+    except subprocess.TimeoutExpired:
+        return out(error="agy timed out")
+    raw = p.stdout.strip()
+    s = raw.find("{")
+    if s < 0:
+        return out(error=(p.stderr.strip().splitlines() or ["agy returned nothing"])[-1][:300])
+    try:
+        data = json.loads(raw[s:])
+    except Exception as e:
+        return out(error="bad agy output: %s" % e)
+    text = (data.get("response") or "").strip()
+    cid = data.get("conversation_id") or ""
+    if data.get("status") not in (None, "SUCCESS"):
+        return out(error=text or str(data.get("status")), conv=cid)
+
+    if mode == "image":
+        found = ""
+        if os.path.isfile(target):
+            found = target
+        else:
+            for m in re.findall(r"(/[^\s'\"`)]+?\.(?:png|jpe?g|webp))", text, re.I):
+                if os.path.isfile(m):
+                    found = m
+        if not found:
+            return out(error="no image was produced", text=text, conv=cid)
+        return out(ok=True, image=found, text="", conv=cid)
+
+    # agy narrates tool waits ("Waiting for the subagent.") - keep the final answer block
+    lines = [l for l in text.splitlines()]
+    while lines and re.match(r"^(waiting|not there yet|still running)", lines[0].strip(), re.I):
+        lines.pop(0)
+    text = "\n".join(lines).strip() or text
+    return out(ok=True, text=text, conv=cid)
+
+if __name__ == "__main__":
+    sys.exit(main())

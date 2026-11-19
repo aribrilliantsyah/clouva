@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Clouva Hub
+Comment=Search files, ask AI, search the web and generate images
+Exec=clouva-ask
+Icon=tools-wizard
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+NoDisplay=false
+X-KDE-Shortcuts=Meta+G

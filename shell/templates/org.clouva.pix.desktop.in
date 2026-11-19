@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Clouva pixel sampler
+Exec=@HOME@/.local/opt/clouva/clouva-pix
+NoDisplay=true
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

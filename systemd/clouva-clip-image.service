@@ -1,0 +1,12 @@
+[Unit]
+Description=Clipboard history watcher (image/png)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/wl-paste --type image/png --watch %h/.local/bin/clouva-clip-image
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

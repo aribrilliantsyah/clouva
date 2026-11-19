@@ -1,0 +1,4 @@
+#!/bin/sh
+# kde-material-you-colors with Clouva patches (re-extracts accent + re-picks images/images_dark on light<->dark switch)
+export PYTHONPATH="$HOME/.local/opt/kmyc${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -c 'import sys;from kde_material_you_colors.main import main;sys.exit(main())' "$@"

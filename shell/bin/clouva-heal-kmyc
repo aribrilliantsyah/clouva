@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Clouva self-heal #1: rebuild the patched kde-material-you-colors from the *system* package
+# (so a pacman upgrade of kmyc never leaves a stale copy), re-applying kde/kmyc-patch/clouva.patch.
+# If the patch no longer applies, fall back to the stock package (no patch) and warn.
+set -uo pipefail
+PATCH="${CLOUVA_KMYC_PATCH:-$(dirname "$(readlink -f "$0")")/../../kde/kmyc-patch/clouva.patch}"
+SYS="$(python3 -c 'import kde_material_you_colors,os;print(os.path.dirname(kde_material_you_colors.__file__))' 2>/dev/null)"
+DST="$HOME/.local/opt/kmyc"
+log() { echo "[heal-kmyc] $*"; }
+[ -d "$SYS" ] || { log "system kde_material_you_colors missing; nothing to do"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cp -r "$SYS" "$T/kde_material_you_colors"
+find "$T" -name __pycache__ -prune -exec rm -rf {} +
+status=patched
+if [ -f "$PATCH" ] && (cd "$T/kde_material_you_colors" && patch -p1 -s --no-backup-if-mismatch < "$PATCH"); then :
+else
+  log "patch failed to apply to kde-material-you-colors; using stock package"
+  rm -rf "$T/kde_material_you_colors"; cp -r "$SYS" "$T/kde_material_you_colors"
+  find "$T" -name __pycache__ -prune -exec rm -rf {} +
+  status=stock
+  command -v notify-send >/dev/null && notify-send -a Clouva "kmyc patch outdated" "Patch tidak cocok dengan versi baru; pakai kmyc bawaan. Perlu update clouva.patch." || true
+fi
+if diff -rq -x __pycache__ "$T/kde_material_you_colors" "$DST/kde_material_you_colors" >/dev/null 2>&1; then
+  log "up to date ($status)"; exit 0
+fi
+mkdir -p "$DST"; rm -rf "$DST/kde_material_you_colors.new"
+cp -r "$T/kde_material_you_colors" "$DST/kde_material_you_colors.new"
+rm -rf "$DST/kde_material_you_colors.old"
+[ -d "$DST/kde_material_you_colors" ] && mv "$DST/kde_material_you_colors" "$DST/kde_material_you_colors.old"
+mv "$DST/kde_material_you_colors.new" "$DST/kde_material_you_colors"
+rm -rf "$DST/kde_material_you_colors.old"
+log "rebuilt ($status); restarting clouva-kmyc"
+systemctl --user try-restart clouva-kmyc.service 2>/dev/null || true

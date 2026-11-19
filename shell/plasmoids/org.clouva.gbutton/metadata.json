@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "ordinary" }],
+        "Category": "Application Launchers",
+        "Description": "Clouva shelf 'G' button: search/launch (KRunner), right-click for AI prompt",
+        "Icon": "search",
+        "Id": "org.clouva.gbutton",
+        "License": "GPL-3.0+",
+        "Name": "Clouva G Button",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

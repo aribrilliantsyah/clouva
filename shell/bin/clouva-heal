@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Run all Clouva self-heal scripts; wait until pacman is done (db.lck gone) first.
+export PATH="$(dirname "$(readlink -f "$0")"):$HOME/.local/bin:$PATH"
+for i in $(seq 1 120); do [ -e /var/lib/pacman/db.lck ] || break; sleep 2; done
+sleep "${CLOUVA_HEAL_DELAY:-3}"
+clouva-heal-kmyc; clouva-heal-lockscreen; clouva-heal-qml; clouva-heal-pix

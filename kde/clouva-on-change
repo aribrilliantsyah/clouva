@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# kde-material-you-colors `on_change_hook`: runs after every palette regeneration.
+#   1. clouva-gtk-sync   -> regenerate the Clouva GTK palette (GTK3/4, Brave)
+#   2. clouva-panel-fg   -> make panel/tray icon colour match the Quick Settings pill
+#   3. touch ~/.cache/clouva-colors-done  (clouva-themefade waits for this marker)
+# Must stay fast and never fail loudly.
+export PATH="$HOME/.local/bin:$PATH"
+command -v clouva-gtk-sync >/dev/null && timeout 60 clouva-gtk-sync --quiet >/dev/null 2>&1
+command -v clouva-panel-fg >/dev/null && timeout 30 clouva-panel-fg >/dev/null 2>&1
+mkdir -p "$HOME/.cache" && touch "$HOME/.cache/clouva-colors-done"
+exit 0

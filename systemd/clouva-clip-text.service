@@ -1,0 +1,12 @@
+[Unit]
+Description=Clipboard history watcher (text)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/wl-paste --type text --watch %h/.local/bin/clouva-clip-store
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

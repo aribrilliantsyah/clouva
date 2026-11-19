@@ -1,0 +1,8 @@
+#!/bin/sh
+# Launcher for the status-bar tint daemon. It must run under the interpreter copy that KWin
+# authorises for ScreenShot2 (~/.local/opt/clouva/clouva-pix, created by install.sh together with
+# ~/.local/share/applications/org.clouva.pix.desktop). Without it, the bar simply is not tinted.
+PIX="${CLOUVA_PIX:-$HOME/.local/opt/clouva/clouva-pix}"
+HERE="$(dirname "$(readlink -f "$0")")"
+[ -x "$PIX" ] || PIX="$(command -v python3)"
+exec "$PIX" "$HERE/../libexec/clouva-barwatch.py" "$@"

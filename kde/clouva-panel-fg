@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Clouva: Material You gives Window/Header text a muted grey (#5e5f64), so Plasma tray icons
+# (bell, expander arrow) look greyer than the QS pill. Copy View text color into panel groups.
+# Run after kde-material-you-colors regenerates (chained from clouva-on-change).
+set -eu
+fg=$(kreadconfig6 --file kdeglobals --group Colors:View --key ForegroundNormal)
+[ -n "$fg" ] || exit 0
+for g in Colors:Window Colors:Header "Colors:Header][Inactive" Colors:Complementary; do
+  [ "$(kreadconfig6 --file kdeglobals --group "$g" --key ForegroundNormal)" = "$fg" ] && continue
+  kwriteconfig6 --file kdeglobals --group "$g" --key ForegroundNormal "$fg"
+  changed=1
+done
+[ "${changed:-0}" = 1 ] && dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 || true

@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""clouva-info — data feed for Clouva desktop widgets (JSON on stdout).
+
+  clouva-info recent [N]     recent documents from ~/.local/share/recently-used.xbel
+  clouva-info image          a nice local picture for the 'Up next' scallop (recent image,
+                               else the current Clouva wallpaper)
+  clouva-info weather        current weather + 3 hourly slots via wttr.in (no key),
+                               cached 20 min in ~/.cache/clouva/weather.json.
+                               Location: $CLOUVA_WEATHER_LOCATION or IP-based.
+  clouva-info events         upcoming events (khal if installed, else empty list)
+"""
+import json, os, sys, time, urllib.parse, urllib.request, shutil, subprocess
+import xml.etree.ElementTree as ET
+
+HOME = os.path.expanduser("~")
+CACHE = os.path.join(HOME, ".cache", "clouva")
+import re
+SECRETISH = re.compile(r"(key|token|secret|passw|credential|\.env|id_rsa|\.pem)", re.I)
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def recent(n=6):
+    path = os.path.join(HOME, ".local/share/recently-used.xbel")
+    items = []
+    try:
+        root = ET.parse(path).getroot()
+        for b in root.findall("bookmark"):
+            href = b.get("href", "")
+            if not href.startswith("file://"):
+                continue
+            p = urllib.parse.unquote(href[7:])
+            if not os.path.exists(p) or os.path.isdir(p):
+                continue
+            if "/.cache/" in p or "/tmp/" in p or "/.openclaw/" in p:
+                continue
+            if SECRETISH.search(os.path.basename(p)):
+                continue  # never surface key/token/password files on the desktop
+            ts = b.get("visited") or b.get("modified") or ""
+            items.append({"path": p, "name": os.path.basename(p), "url": href, "t": ts})
+    except Exception:
+        pass
+    items.sort(key=lambda x: x["t"], reverse=True)
+    seen, out = set(), []
+    for it in items:
+        if it["path"] in seen:
+            continue
+        seen.add(it["path"]); out.append(it)
+        if len(out) >= n:
+            break
+    return out
+
+
+def _is_photo(path):
+    low = path.lower()
+    # screenshots show private screen content and look like noise when masked small
+    return (low.endswith(IMG_EXT) and "screenshot" not in low and "/screenshots/" not in low
+            and "/shell-tmp/" not in low and "/.cache/" not in low)
+
+
+def _current_wallpaper():
+    """Day image of the active wallpaper package (falls back to any Clouva package)."""
+    rc = os.path.join(HOME, ".config/plasma-org.kde.plasma.desktop-appletsrc")
+    cands = []
+    try:
+        for line in open(rc, encoding="utf-8", errors="ignore"):
+            if line.startswith("Image="):
+                cands.append(line.split("=", 1)[1].strip().replace("file://", ""))
+    except OSError:
+        pass
+    cands += [os.path.join(HOME, ".local/share/wallpapers", d)
+              for d in ("Clouva-Meadow", "Clouva-Sunrise", "Clouva-Lagoon")]
+    for c in cands:
+        if os.path.isfile(c) and c.lower().endswith(IMG_EXT):
+            return c
+        imgs = os.path.join(c, "contents/images")
+        if os.path.isdir(imgs):
+            fs = sorted(f for f in os.listdir(imgs) if f.lower().endswith(IMG_EXT))
+            if fs:
+                return os.path.join(imgs, fs[0])
+    return ""
+
+
+def image():
+    """Up next photo. CLOUVA_UPNEXT_IMAGE = file, or folder (newest photo, screenshots skipped).
+    Default: active wallpaper. Never auto-picks from Downloads/Pictures (private content)."""
+    pick = os.path.expanduser(os.environ.get("CLOUVA_UPNEXT_IMAGE", ""))
+    if pick and os.path.isfile(pick):
+        return pick
+    if pick and os.path.isdir(pick):
+        best = None
+        for dp, ds, fs in os.walk(pick):
+            ds[:] = [d for d in ds if "screenshot" not in d.lower()]
+            for f in fs:
+                full = os.path.join(dp, f)
+                if _is_photo(full):
+                    m = os.path.getmtime(full)
+                    if best is None or m > best[0]:
+                        best = (m, full)
+        if best:
+            return best[1]
+    return _current_wallpaper()
+
+
+WMO_ICON = {  # wttr weatherCode -> freedesktop weather icon
+    "113": "weather-clear", "116": "weather-few-clouds", "119": "weather-clouds",
+    "122": "weather-overcast", "143": "weather-fog", "248": "weather-fog", "260": "weather-fog",
+    "176": "weather-showers-scattered", "263": "weather-showers-scattered", "266": "weather-showers-scattered",
+    "293": "weather-showers-scattered", "296": "weather-showers", "299": "weather-showers",
+    "302": "weather-showers", "305": "weather-showers", "308": "weather-showers",
+    "353": "weather-showers-scattered", "356": "weather-showers", "359": "weather-showers",
+    "200": "weather-storm", "386": "weather-storm", "389": "weather-storm", "392": "weather-storm",
+    "395": "weather-snow", "179": "weather-snow-scattered", "227": "weather-snow", "230": "weather-snow",
+}
+
+
+def weather():
+    os.makedirs(CACHE, exist_ok=True)
+    cp = os.path.join(CACHE, "weather.json")
+    try:
+        if time.time() - os.path.getmtime(cp) < 1200:
+            with open(cp) as f:
+                return json.load(f)
+    except OSError:
+        pass
+    loc = os.environ.get("CLOUVA_WEATHER_LOCATION", "")
+    url = "https://wttr.in/" + urllib.parse.quote(loc) + "?format=j1"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
+        d = json.load(urllib.request.urlopen(req, timeout=12))
+    except Exception as e:
+        try:
+            with open(cp) as f:
+                old = json.load(f); old["stale"] = True; return old
+        except OSError:
+            return {"ok": False, "error": str(e)}
+    cur = d["current_condition"][0]
+    area = d.get("nearest_area", [{}])[0]
+    city = (area.get("areaName", [{}])[0].get("value") or "").strip()
+    today = d["weather"][0]
+    hours = []
+    now_h = time.localtime().tm_hour
+    for day in d["weather"][:2]:
+        for h in day["hourly"]:
+            hh = int(h["time"]) // 100
+            hours.append({"day": day["date"], "h": hh, "t": int(h["tempC"]),
+                          "icon": WMO_ICON.get(h["weatherCode"], "weather-few-clouds")})
+    today_date = today["date"]
+    nxt = [h for h in hours if h["day"] != today_date or h["h"] > now_h][:3]
+    out = {
+        "ok": True, "city": city or "—",
+        "temp": int(cur["temp_C"]), "feels": int(cur["FeelsLikeC"]),
+        "desc": cur["weatherDesc"][0]["value"].strip(),
+        "icon": WMO_ICON.get(cur["weatherCode"], "weather-few-clouds"),
+        "hi": int(today["maxtempC"]), "lo": int(today["mintempC"]),
+        "next": [{"label": f'{h["h"]:02d}:00', "t": h["t"], "icon": h["icon"]} for h in nxt],
+        "updated": time.strftime("%H:%M"),
+    }
+    with open(cp, "w") as f:
+        json.dump(out, f)
+    return out
+
+
+def events():
+    if shutil.which("khal"):
+        try:
+            r = subprocess.run(["khal", "list", "--format", "{start-time}\t{title}", "today", "7d"],
+                               capture_output=True, text=True, timeout=5)
+            ev = [dict(zip(("time", "title"), l.split("\t", 1))) for l in r.stdout.splitlines() if "\t" in l]
+            return {"ok": True, "events": ev[:4], "source": "khal"}
+        except Exception:
+            pass
+    return {"ok": True, "events": [], "source": "none"}
+
+
+def main(a):
+    c = a[0] if a else ""
+    if c == "recent":
+        print(json.dumps({"ok": True, "items": recent(int(a[1]) if len(a) > 1 else 6)}))
+    elif c == "image":
+        print(json.dumps({"ok": True, "path": image()}))
+    elif c == "weather":
+        print(json.dumps(weather()))
+    elif c == "events":
+        print(json.dumps(events()))
+    elif c == "all":
+        print(json.dumps({"ok": True, "items": recent(3), "image": image(), "events": events()["events"]}))
+    else:
+        print(json.dumps({"ok": False, "error": "usage: recent|image|weather|events|all"}))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

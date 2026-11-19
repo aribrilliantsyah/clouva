@@ -1,0 +1,5 @@
+{
+  "KPlugin": { "Id": "Clouva", "Name": "Clouva", "Description": "Breeze with seamless transparent panels (Clouva style)", "License": "GPLv2+", "Authors": [{"Name": "ordinary"}] },
+  "X-Plasma-API-Minimum-Version": "6.0",
+  "X-Plasma-Theme-Fallback": "default"
+}

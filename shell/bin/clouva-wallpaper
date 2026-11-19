@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""clouva-wallpaper — Clouva wallpaper picker for KDE Plasma (Wayland).
+
+Pick a wallpaper -> clouva-themefade freezes the screen, applies it, kde-material-you-colors
+recolours Plasma/GTK/bar from it, then the old frame is revealed away with a circle growing
+from the click point. "+" (or dropping image files on the window) adds your own pictures to
+~/Pictures/Wallpapers. Esc closes. Single instance (second launch toggles).
+"""
+import os, sys, glob, json, shutil, subprocess
+from PySide6.QtCore import QObject, Signal, Slot, Property, QProcess, QUrl, QFileSystemWatcher, QTimer
+from PySide6.QtGui import QGuiApplication, QCursor
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+
+HOME = os.path.expanduser("~")
+SOCK = f"clouva-wallpaper-{os.getuid()}"
+HERE = os.path.dirname(os.path.realpath(__file__))
+QML = os.path.join(HERE, "clouva-wallpaper.qml")
+USER_DIR = os.path.join(HOME, "Pictures", "Wallpapers")
+PKG_DIRS = [os.path.join(HOME, ".local/share/wallpapers"), "/usr/share/wallpapers"]
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+SCOPE_FILE = os.path.join(HOME, ".config", "clouva", "wallpaper-scope")
+KDEGLOBALS = os.path.join(HOME, ".config", "kdeglobals")
+
+
+def read_scheme():
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(KDEGLOBALS)
+    except Exception:
+        pass
+
+    def col(sec, key, fb):
+        try:
+            v = cp.get(sec, key)
+            if v.startswith("#"):
+                return v
+            r, g, b = [int(x) for x in v.split(",")[:3]]
+            return "#%02x%02x%02x" % (r, g, b)
+        except Exception:
+            return fb
+    return {
+        "bg": col("Colors:Window", "BackgroundNormal", "#eceaef"),
+        "fg": col("Colors:Window", "ForegroundNormal", "#1b1b1f"),
+        "primary": col("Colors:Selection", "BackgroundNormal", "#565e77"),
+        "onPrimary": col("Colors:Selection", "ForegroundNormal", "#ffffff"),
+    }
+
+
+def norm(p):
+    p = (p or "").strip()
+    if p.startswith("file://"):
+        p = p[7:]
+    return os.path.normpath(p) if p else ""
+
+
+def current_wallpaper():
+    try:
+        out = subprocess.run(
+            ["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
+             'var d=desktops()[0]; d.currentConfigGroup=["Wallpaper","org.kde.image","General"]; print(d.readConfig("Image"))'],
+            capture_output=True, text=True, timeout=4).stdout.strip()
+        return norm(out)
+    except Exception:
+        return ""
+
+
+def pick_image(folder):
+    best, size = "", -1
+    for f in glob.glob(os.path.join(folder, "*")):
+        if f.lower().endswith(IMG_EXT):
+            try:
+                s = os.path.getsize(f)
+            except OSError:
+                continue
+            if s > size:
+                best, size = f, s
+    return best
+
+
+def scan():
+    items, seen = [], set()
+    for base in PKG_DIRS:
+        for d in sorted(glob.glob(os.path.join(base, "*"))):
+            c = os.path.join(d, "contents")
+            if not os.path.isdir(c):
+                continue
+            thumb = ""
+            for s in glob.glob(os.path.join(c, "screenshot.*")):
+                thumb = s
+                break
+            if not thumb:
+                thumb = pick_image(os.path.join(c, "images"))
+            if not thumb:
+                continue
+            name = os.path.basename(d)
+            meta = os.path.join(d, "metadata.json")
+            try:
+                with open(meta, encoding="utf-8") as fh:
+                    name = json.load(fh).get("KPlugin", {}).get("Name") or name
+            except Exception:
+                pass
+            if d in seen:
+                continue
+            seen.add(d)
+            dark_thumb = pick_image(os.path.join(c, "images_dark"))
+            # dual pack: light + dark thumbs shown diagonally split; screenshot.* is light-only
+            light_thumb = pick_image(os.path.join(c, "images")) if dark_thumb else thumb
+            items.append({"name": name, "target": d, "thumb": light_thumb or thumb,
+                          "thumbDark": dark_thumb,
+                          "group": 0 if os.path.basename(d).startswith("Clouva") else 2,
+                          "dual": bool(dark_thumb)})
+    for f in sorted(glob.glob(os.path.join(USER_DIR, "*"))):
+        if f.lower().endswith(IMG_EXT) and os.path.getsize(f) > 1024:
+            items.append({"name": os.path.splitext(os.path.basename(f))[0], "target": f, "thumb": f,
+                          "group": 1, "thumbDark": "", "dual": False})
+    items.sort(key=lambda i: i["group"])
+    return items
+
+
+class Bridge(QObject):
+    itemsChanged = Signal()
+    currentChanged = Signal()
+    colorsChanged = Signal()
+    busyChanged = Signal()
+    toggleRequested = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._items, self._current = [], ""
+        self._colors = read_scheme()
+        self._busy = False
+        self.proc = None
+        self.rescan()
+        self.watch = QFileSystemWatcher([KDEGLOBALS], self)
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(250)
+        self._debounce.timeout.connect(self._reload_colors)
+        self.watch.fileChanged.connect(self._kdeglobals_changed)
+
+    def _kdeglobals_changed(self, path):
+        if path not in self.watch.files() and os.path.exists(path):
+            self.watch.addPath(path)      # atomic rewrites drop the watch
+        self._debounce.start()
+
+    def _reload_colors(self):
+        self._colors = read_scheme()
+        self.colorsChanged.emit()
+
+    @Property("QVariantList", notify=itemsChanged)
+    def items(self): return self._items
+    @Property(str, notify=currentChanged)
+    def current(self): return self._current
+    @Property("QVariantMap", notify=colorsChanged)
+    def colors(self): return self._colors
+    @Property(bool, notify=busyChanged)
+    def busy(self): return self._busy
+
+    @Slot()
+    def rescan(self):
+        self._items = scan()
+        self.itemsChanged.emit()
+        self._current = current_wallpaper()
+        self.currentChanged.emit()
+        self._colors = read_scheme()
+        self.colorsChanged.emit()
+
+    def _set_busy(self, b):
+        self._busy = b
+        self.busyChanged.emit()
+
+    scopeChanged = Signal()
+    sddmDone = Signal(bool)
+
+    # Targets are independent toggles stored as a comma list: desktop, lock, sddm.
+    # Default desktop+lock (no password). sddm is opt-in and asks for the admin password (polkit).
+    def _get_targets(self):
+        try:
+            raw = open(SCOPE_FILE).read().strip()
+        except OSError:
+            raw = ""
+        legacy = {"both": "desktop,lock,sddm", "desktop": "desktop", "lock": "lock,sddm", "": "desktop,lock"}
+        raw = legacy.get(raw, raw)
+        return [t for t in ("desktop", "lock", "sddm") if t in raw.split(",")]
+
+    @Slot(str, bool)
+    def setTarget(self, t, on):
+        if t not in ("desktop", "lock", "sddm"):
+            return
+        cur = set(self._get_targets())
+        (cur.add if on else cur.discard)(t)
+        os.makedirs(os.path.dirname(SCOPE_FILE), exist_ok=True)
+        with open(SCOPE_FILE, "w") as f:
+            f.write(",".join(x for x in ("desktop", "lock", "sddm") if x in cur))
+        self.scopeChanged.emit()
+
+    @Property("QStringList", notify=scopeChanged)
+    def targets(self): return self._get_targets()
+
+    @Property(str, notify=scopeChanged)
+    def summary(self):
+        names = {"desktop": "Desktop", "lock": "Lockscreen", "sddm": "SDDM"}
+        t = self._get_targets()
+        if not t:
+            return "Pilih minimal satu target"
+        return " + ".join(names[x] for x in t) + ("  (minta password admin)" if "sddm" in t else "")
+
+    def _lock_sync(self, target, targets, palette, then=None):
+        exe = shutil.which("clouva-lock-sync") or os.path.join(HERE, "clouva-lock-sync")
+        args = [target]
+        if "lock" not in targets:
+            args.append("--no-lock")
+        if "sddm" not in targets:
+            args.append("--no-sddm")
+        if palette:
+            args.append("--palette")
+        p = QProcess(self)
+        p.setProgram(exe)
+        p.setArguments(args)
+        p.setProcessChannelMode(QProcess.ForwardedChannels)
+
+        def done(code, *_):
+            if "sddm" in targets:
+                self.sddmDone.emit(code == 0)
+            if then:
+                then()
+        p.finished.connect(done)
+        self._lockproc = p
+        p.start()
+
+    @Slot(str, float, float)
+    def apply(self, target, x, y):
+        """x,y = global click position (screen px) used as the circle origin.
+        Only the toggled targets are touched; SDDM is the only one needing the admin password."""
+        targets = self._get_targets()
+        if self._busy or not target or not targets:
+            return
+        if "desktop" not in targets:
+            self._set_busy(True)
+            self._lock_sync(target, targets, False, lambda: self._set_busy(False))
+            return
+        exe = shutil.which("clouva-themefade") or os.path.join(HERE, "clouva-themefade")
+        args = ["--mode", "circle", "--origin", "corner", "--duration", "900", "--timeout", "30", "--wallpaper", target]
+        self.proc = QProcess(self)
+        self.proc.setProgram(exe)
+        self.proc.setArguments(args)
+        self.proc.setProcessChannelMode(QProcess.ForwardedChannels)
+        self.proc.finished.connect(lambda *_: self._applied(target))
+        if "lock" in targets or "sddm" in targets:
+            self.proc.finished.connect(lambda *_: self._lock_sync(target, targets, True))
+        self._set_busy(True)
+        self._current = norm(target)
+        self.currentChanged.emit()
+        self.proc.start()
+
+    def _applied(self, target):
+        self._set_busy(False)
+        self._colors = read_scheme()
+        self.colorsChanged.emit()
+        self._current = current_wallpaper() or norm(target)
+        self.currentChanged.emit()
+
+    def _import(self, paths):
+        os.makedirs(USER_DIR, exist_ok=True)
+        added = 0
+        for p in paths:
+            p = norm(p)
+            if not p.lower().endswith(IMG_EXT) or not os.path.isfile(p):
+                continue
+            dst = os.path.join(USER_DIR, os.path.basename(p))
+            n = 1
+            while os.path.exists(dst):
+                b, e = os.path.splitext(os.path.basename(p))
+                dst = os.path.join(USER_DIR, "%s-%d%s" % (b, n, e))
+                n += 1
+            try:
+                shutil.copy2(p, dst)
+                added += 1
+            except OSError:
+                pass
+        if added:
+            self.rescan()
+        return added
+
+    @Slot(list)
+    def addFiles(self, urls):
+        self._import([str(u) for u in urls])
+
+    @Slot()
+    def addDialog(self):
+        pics = os.path.join(HOME, "Pictures")
+        exe = shutil.which("kdialog")
+        if not exe:
+            return
+        p = QProcess(self)
+        p.setProgram(exe)
+        p.setArguments(["--multiple", "--separate-output", "--title", "Add wallpaper",
+                        "--getopenfilename", pics if os.path.isdir(pics) else HOME,
+                        "Images (*.png *.jpg *.jpeg *.webp *.bmp)"])
+
+        def done(*_):
+            out = bytes(p.readAllStandardOutput()).decode(errors="replace")
+            self._import([l for l in out.splitlines() if l.strip()])
+            p.deleteLater()
+        p.finished.connect(done)
+        p.start()
+
+    @Slot(result="QVariantList")
+    def cursor(self):
+        c = QCursor.pos()
+        return [c.x(), c.y()]
+
+
+def main():
+    s = QLocalSocket()
+    s.connectToServer(SOCK)
+    if s.waitForConnected(150):
+        s.write(b"toggle"); s.flush(); s.waitForBytesWritten(200)
+        return 0
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("clouva-wallpaper")
+    app.setDesktopFileName("clouva-wallpaper")
+    QLocalServer.removeServer(SOCK)
+    server = QLocalServer()
+    server.listen(SOCK)
+    bridge = Bridge()
+
+    def on_conn():
+        c = server.nextPendingConnection()
+        c.readyRead.connect(lambda: (bridge.rescan(), bridge.toggleRequested.emit()))
+    server.newConnection.connect(on_conn)
+
+    eng = QQmlApplicationEngine()
+    eng.rootContext().setContextProperty("bridge", bridge)
+    eng.load(QUrl.fromLocalFile(QML))
+    if not eng.rootObjects():
+        return 1
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

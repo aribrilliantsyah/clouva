@@ -1,0 +1,11 @@
+[Unit]
+Description=Clouva self-heal (rebuild kmyc patch + lockscreen override from system packages)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+ExecStart=%h/.local/bin/clouva-heal
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

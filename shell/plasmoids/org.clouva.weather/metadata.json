@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ordinary"
+            }
+        ],
+        "Category": "Environment and Weather",
+        "Description": "Weather card (wttr.in, no API key)",
+        "Icon": "weather-few-clouds",
+        "Id": "org.clouva.weather",
+        "License": "GPL-3.0+",
+        "Name": "Clouva Weather",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

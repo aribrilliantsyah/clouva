@@ -1,0 +1,13 @@
+[Unit]
+Description=Clouva bar (Quickshell)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Environment=QS_ICON_THEME=Tela-circle
+ExecStart=@QUICKSHELL@ -p @CLOUVA_DIR@/shell/qs
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

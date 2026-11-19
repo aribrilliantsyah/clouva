@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Clouva self-heal #2: rebuild the user-level plasma shell copy used by the lockscreen greeter
+# (soft-blur ClouvaWallpaperFader) from the *system* shell, so it never goes stale after a Plasma upgrade.
+# If the upstream QML no longer matches what we patch, remove the copy: greeter then uses stock lockscreen.
+set -uo pipefail
+SYS=/usr/share/plasma/shells/org.kde.plasma.desktop
+FADER_SYS=/usr/lib/qt6/qml/org/kde/breeze/components/WallpaperFader.qml
+DST="$HOME/.local/share/plasma/shells/org.kde.plasma.desktop"
+log() { echo "[heal-lockscreen] $*"; }
+[ -d "$SYS/contents/lockscreen" ] || { log "system shell missing; nothing to do"; exit 0; }
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+cp -rL "$SYS" "$T/shell"
+L="$T/shell/contents/lockscreen"
+ok=1
+# soft fader: derive from system WallpaperFader.qml
+if [ -f "$FADER_SYS" ]; then
+  sed -e 's/radius: 50 \* wallpaperFader.factor/radius: 64 * wallpaperFader.factor/' \
+      -e 's/readonly property real contrast: .*/readonly property real contrast: 1.0/' \
+      -e 's/readonly property real saturation: .*/readonly property real saturation: 0.95 * wallpaperFader.factor + (1 - wallpaperFader.factor)/' \
+      -e 's/readonly property real intensity: .*/readonly property real intensity: (wallpaperFader.lightColorScheme ? 0.93 : 0.6) * wallpaperFader.factor + (1 - wallpaperFader.factor)/' \
+      "$FADER_SYS" > "$L/ClouvaWallpaperFader.qml"
+  grep -q 'radius: 64' "$L/ClouvaWallpaperFader.qml" || ok=0
+  grep -q 'intensity: (wallpaperFader.lightColorScheme ? 0.93' "$L/ClouvaWallpaperFader.qml" || ok=0
+else ok=0; fi
+grep -q '^\s*WallpaperFader {' "$L/LockScreenUi.qml" || ok=0
+if [ $ok = 1 ]; then
+  sed -i 's/^\(\s*\)WallpaperFader {/\1ClouvaWallpaperFader {/' "$L/LockScreenUi.qml"
+  grep -q '^ClouvaWallpaperFader' "$L/qmldir" || echo 'ClouvaWallpaperFader 1.0 ClouvaWallpaperFader.qml' >> "$L/qmldir"
+  grep -q 'ClouvaWallpaperFader {' "$L/LockScreenUi.qml" || ok=0
+fi
+if [ $ok != 1 ]; then
+  log "upstream lockscreen changed; removing user override (stock lockscreen will be used)"
+  if [ -d "$DST" ]; then rm -rf "$DST"; command -v notify-send >/dev/null && notify-send -a Clouva "Lockscreen override outdated" "Pakai lockscreen bawaan Plasma. Perlu update clouva-heal-lockscreen." || true; fi
+  exit 0
+fi
+if diff -rq "$T/shell" "$DST" >/dev/null 2>&1; then log "up to date"; exit 0; fi
+mkdir -p "$(dirname "$DST")"; rm -rf "$DST.new" "$DST.old"
+cp -r "$T/shell" "$DST.new"
+[ -d "$DST" ] && mv "$DST" "$DST.old"
+mv "$DST.new" "$DST"; rm -rf "$DST.old"
+log "rebuilt from $(pacman -Q plasma-desktop 2>/dev/null)"

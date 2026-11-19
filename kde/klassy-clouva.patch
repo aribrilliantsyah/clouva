@@ -44,7 +44,7 @@ index 7bb375b..ac8805e 100644
  static constexpr int TabBar_TabOverlap = 1;
  static constexpr int TabBar_BaseOverlap = 2;
 diff --git a/kstyle/breezestyle.cpp b/kstyle/breezestyle.cpp
-index 7ad8d79..d87f72a 100644
+index 7ad8d79..e9981e9 100644
 --- a/kstyle/breezestyle.cpp
 +++ b/kstyle/breezestyle.cpp
 @@ -39,6 +39,8 @@
@@ -129,7 +129,29 @@ index 7ad8d79..d87f72a 100644
      // register widget to animations
      _animations->registerWidget(widget);
      _windowManager->registerWidget(widget);
-@@ -5187,6 +5249,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
+@@ -1470,6 +1532,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
+         }
+     }
+ 
++    // translucent selection: Qt draws the icon in QIcon::Selected mode (HighlightedText = white) which
++    // vanishes on the light pill. Paint the pill first, then draw the item as unselected.
++    if (element == CE_ItemViewItem && isTranslucentSelectionApp() && (option->state & State_Selected)) {
++        if (auto vopt = qstyleoption_cast<const QStyleOptionViewItem *>(option)) {
++            painter->save();
++            drawPrimitive(PE_PanelItemViewItem, option, painter, widget);
++            QStyleOptionViewItem copy(*vopt);
++            copy.state &= ~(State_Selected | State_MouseOver | State_HasFocus);
++            copy.backgroundBrush = Qt::NoBrush;
++            ParentStyleClass::drawControl(element, &copy, painter, widget);
++            painter->restore();
++            return;
++        }
++    }
++
+     painter->save();
+ 
+     // call function if implemented
+@@ -5187,6 +5264,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
          }
      }
  
@@ -143,7 +165,7 @@ index 7ad8d79..d87f72a 100644
      // Focus decoration
      QColor focusColor = color;
      if (!hasCustomBackground) {
-@@ -6402,7 +6471,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6402,7 +6486,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          // icon mode
          QIcon::Mode mode;
          if (enabled) {
@@ -152,7 +174,7 @@ index 7ad8d79..d87f72a 100644
          } else {
              mode = QIcon::Disabled;
          }
-@@ -6429,7 +6498,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6429,7 +6513,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          const ArrowOrientation orientation(reverseLayout ? ArrowLeft : ArrowRight);
  
          // color
@@ -161,7 +183,7 @@ index 7ad8d79..d87f72a 100644
  
          // render
          _helper->renderArrow(painter, arrowRect, arrowColor, orientation);
-@@ -6447,7 +6516,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6447,7 +6531,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          painter->setFont(menuItemOption->font);
  
          // color role
@@ -171,7 +193,7 @@ index 7ad8d79..d87f72a 100644
  
          // locate accelerator and render
          const int tabPosition(text.indexOf(QLatin1Char('\t')));
-@@ -7261,7 +7331,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
+@@ -7261,7 +7346,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
      auto old = option->state;
      // clear the State_HasFocus bit
      const_cast<QStyleOption *>(option)->state &= ~State_HasFocus;

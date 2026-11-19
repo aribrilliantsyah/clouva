@@ -20,7 +20,7 @@ _kl_install() {  # install only what is missing (no sudo prompt when everything 
 klassy_build_deps() {
   case "$DISTRO" in
     arch) _kl_install cmake ninja extra-cmake-modules kdecoration kconfig kcoreaddons kguiaddons ki18n kwindowsystem \
-            kcmutils kcolorscheme kiconthemes kirigami frameworkintegration qt6-base qt6-declarative qt6-svg gcc ;;
+            kcmutils kcolorscheme kiconthemes kirigami frameworkintegration qt6-base qt6-declarative qt6-svg gcc clang ;;
     fedora) _kl_install cmake ninja-build extra-cmake-modules gcc-c++ kdecoration-devel kf6-kconfig-devel kf6-kcoreaddons-devel \
             kf6-kguiaddons-devel kf6-ki18n-devel kf6-kwindowsystem-devel kf6-kcmutils-devel kf6-kcolorscheme-devel \
             kf6-kiconthemes-devel kf6-kirigami-devel kf6-frameworkintegration-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel ;;
@@ -42,9 +42,11 @@ build_klassy() {  # user-level patched build
   rm -rf "$src"; mkdir -p "$(dirname "$src")"
   git clone -q --depth 1 --branch "$KLASSY_VERSION" "$KLASSY_REPO" "$src" || { warn "klassy clone failed"; return 1; }
   ( cd "$src" && git apply "$DIR/kde/klassy-clouva.patch" ) || { warn "klassy patch does not apply to $KLASSY_VERSION"; return 1; }
+  # CMake can lag behind a brand-new GCC ("No known features for CXX compiler"): retry the configure with clang.
+  _kl_cfg() { cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$OPT/klassy" \
+         -DBUILD_TESTING=OFF -DBUILD_QT5=OFF -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF "$@" >"$src/cmake.log" 2>&1; }
   ( cd "$src" \
-    && cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$OPT/klassy" \
-         -DBUILD_TESTING=OFF -DBUILD_QT5=OFF -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF >"$src/cmake.log" 2>&1 \
+    && { _kl_cfg || { command -v clang++ >/dev/null && rm -rf build && _kl_cfg -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++; }; } \
     && cmake --build build -j"$(nproc)" >"$src/build.log" 2>&1 \
     && cmake --install build >"$src/install.log" 2>&1 ) \
     || { warn "klassy build failed (see $src/*.log)"; return 1; }

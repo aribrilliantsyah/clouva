@@ -62,7 +62,9 @@ button {
 /* default = M3 tonal button. Low specificity on purpose: libadwaita's flat/headerbar/row rules must still win. */
 button { background-color: @gos_secondary_container; color: @gos_on_secondary_container; box-shadow: none; }
 button:hover { background-image: none; background-color: mix(@gos_secondary_container, @gos_on_secondary_container, 0.08); }
-button:active, button:checked { background-color: @gos_primary; color: @gos_on_primary; }
+/* pressed/selected keeps DARK text (on-primary-container) so a click never flips the label to white */
+button:active, button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
+button:checked:hover { background-color: mix(@gos_primary_container, @gos_on_primary_container, 0.08); }
 /* M3 Expressive shape morph: pressed pill squares off */
 button:active:not(.circular):not(.flat) { border-radius: 12px; }
 
@@ -116,12 +118,12 @@ headerbar button { min-height: 28px; padding: 6px 10px; }
 .linked > button:first-child, .linked > menubutton:first-child > button, .linked > dropdown:first-child > button { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
 .linked > button:last-child, .linked > menubutton:last-child > button, .linked > dropdown:last-child > button { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
 .linked:not(.vertical) > button:not(:last-child), .linked:not(.vertical) > menubutton:not(:last-child), .linked:not(.vertical) > dropdown:not(:last-child) { margin-right: 2px; }
-.linked > button:checked { border-radius: 999px; }
+.linked > button:checked { border-radius: 999px; background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
 
 /* segmented toggle groups (libadwaita 1.7+) */
 toggle-group { background-color: @gos_sc_highest; border-radius: 999px; box-shadow: none; ---group-padding: 4px; }
 toggle-group > toggle { border-radius: 999px; font-weight: 500; }
-toggle-group > toggle:checked { background-color: @gos_secondary_container; color: @gos_on_secondary_container; box-shadow: none; }
+toggle-group > toggle:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; box-shadow: none; }
 
 /* ------------------------------------------------------------------ inputs: filled, 12px */
 entry, spinbutton, passwordentry, searchentry, textview.card, .linked > entry {
@@ -327,12 +329,12 @@ notebook > header > tabs > tab {
   box-shadow: none;
 }
 notebook > header > tabs > tab:hover { background-color: alpha(currentColor, 0.08); }
-notebook > header > tabs > tab:checked { background-color: @gos_secondary_container; color: @gos_on_secondary_container; box-shadow: none; }
+notebook > header > tabs > tab:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; box-shadow: none; }
 notebook > stack:not(:only-child) { background-color: @view_bg_color; border-radius: 16px; }
 tabbar .box { background-color: @headerbar_bg_color; box-shadow: none; }
 tabbar tab { border-radius: 999px; margin: 4px 2px; }
-tabbar tab:selected { background-color: @gos_secondary_container; color: @gos_on_secondary_container; }
-viewswitcher button.toggle:checked, viewswitcherbar button.toggle:checked { background-color: @gos_secondary_container; color: @gos_on_secondary_container; }
+tabbar tab:selected { background-color: @gos_primary_container; color: @gos_on_primary_container; }
+viewswitcher button.toggle:checked, viewswitcherbar button.toggle:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
 viewswitcher button.toggle { border-radius: 999px; }
 
 /* ------------------------------------------------------------------ misc chrome */

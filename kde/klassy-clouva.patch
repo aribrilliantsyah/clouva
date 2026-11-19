@@ -44,7 +44,7 @@ index 7bb375b..ac8805e 100644
  static constexpr int TabBar_TabOverlap = 1;
  static constexpr int TabBar_BaseOverlap = 2;
 diff --git a/kstyle/breezestyle.cpp b/kstyle/breezestyle.cpp
-index 7ad8d79..e9981e9 100644
+index 7ad8d79..faf7f4f 100644
 --- a/kstyle/breezestyle.cpp
 +++ b/kstyle/breezestyle.cpp
 @@ -39,6 +39,8 @@
@@ -56,7 +56,7 @@ index 7ad8d79..e9981e9 100644
  #include <QGroupBox>
  #include <QItemDelegate>
  #include <QLineEdit>
-@@ -331,12 +333,72 @@ Style::~Style()
+@@ -331,12 +333,86 @@ Style::~Style()
  }
  
  //______________________________________________________________
@@ -113,6 +113,20 @@ index 7ad8d79..e9981e9 100644
          return;
      }
  
++    // translucent selection: KIconEngine/KFileItemDelegate colorise Selected-mode icons from the application
++    // palette (HighlightedText = white), so make the application palette use Text instead (once)
++    if (isTranslucentSelectionApp()) {
++        static bool appPaletteFixed = false;
++        if (!appPaletteFixed) {
++            appPaletteFixed = true;
++            QPalette ap = QGuiApplication::palette();
++            for (auto g : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
++                ap.setColor(g, QPalette::HighlightedText, ap.color(g, QPalette::Text));
++            }
++            QGuiApplication::setPalette(ap);
++        }
++    }
++
 +    // translucent selection: keep item text in normal text colour in every state (also while pressed)
 +    if (isTranslucentSelectionApp()
 +        && (qobject_cast<QAbstractItemView *>(widget) || qobject_cast<QAbstractScrollArea *>(widget) || widget->inherits("KItemListContainer"))) {
@@ -129,7 +143,7 @@ index 7ad8d79..e9981e9 100644
      // register widget to animations
      _animations->registerWidget(widget);
      _windowManager->registerWidget(widget);
-@@ -1470,6 +1532,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
+@@ -1470,6 +1546,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
          }
      }
  
@@ -151,7 +165,7 @@ index 7ad8d79..e9981e9 100644
      painter->save();
  
      // call function if implemented
-@@ -5187,6 +5264,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
+@@ -5187,6 +5278,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
          }
      }
  
@@ -165,7 +179,7 @@ index 7ad8d79..e9981e9 100644
      // Focus decoration
      QColor focusColor = color;
      if (!hasCustomBackground) {
-@@ -6402,7 +6486,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6402,7 +6500,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          // icon mode
          QIcon::Mode mode;
          if (enabled) {
@@ -174,7 +188,7 @@ index 7ad8d79..e9981e9 100644
          } else {
              mode = QIcon::Disabled;
          }
-@@ -6429,7 +6513,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6429,7 +6527,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          const ArrowOrientation orientation(reverseLayout ? ArrowLeft : ArrowRight);
  
          // color
@@ -183,7 +197,7 @@ index 7ad8d79..e9981e9 100644
  
          // render
          _helper->renderArrow(painter, arrowRect, arrowColor, orientation);
-@@ -6447,7 +6531,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6447,7 +6545,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          painter->setFont(menuItemOption->font);
  
          // color role
@@ -193,7 +207,7 @@ index 7ad8d79..e9981e9 100644
  
          // locate accelerator and render
          const int tabPosition(text.indexOf(QLatin1Char('\t')));
-@@ -7261,7 +7346,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
+@@ -7261,7 +7360,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
      auto old = option->state;
      // clear the State_HasFocus bit
      const_cast<QStyleOption *>(option)->state &= ~State_HasFocus;

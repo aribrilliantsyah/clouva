@@ -20,13 +20,13 @@ SUDO=""; [ "$(id -u)" -ne 0 ] && have sudo && SUDO=sudo
 PKG_ARCH=(python python-gobject python-numpy python-pillow python-pyqt6 python-pip qt6-5compat qt6-declarative qt6-tools
   wl-clipboard cliphist libnotify spectacle kdialog imagemagick networkmanager power-profiles-daemon
   xdg-utils curl git patch unzip fontconfig gtk-update-icon-cache adw-gtk-theme tela-circle-icon-theme-all
-  ttf-jetbrains-mono-nerd konsole quickshell)
+  ttf-jetbrains-mono-nerd konsole quickshell qt5ct breeze5)
 AUR_ARCH=(kde-material-you-colors python-materialyoucolor bibata-cursor-theme-bin)
 
 PKG_FEDORA=(python3 python3-gobject python3-numpy python3-pillow python3-pyqt6 python3-pip python3-devel gcc
   qt6-qt5compat qt6-qtdeclarative qt6-qttools wl-clipboard cliphist libnotify spectacle kdialog ImageMagick
   NetworkManager power-profiles-daemon xdg-utils curl git patch unzip xz fontconfig python3-dbus python3-magic gtk-update-icon-cache
-  adw-gtk3-theme konsole quickshell kf6-kpackage plasma-sdk dbus-devel glib2-devel)
+  adw-gtk3-theme konsole quickshell qt5ct breeze-qt5 kf6-kpackage plasma-sdk dbus-devel glib2-devel)
 
 PKG_DEBIAN=(python3 python3-gi python3-numpy python3-pil python3-pyqt6 python3-pip python3-dev gcc
   qml6-module-qt5compat-graphicaleffects qml6-module-qtquick qml6-module-qtquick-controls

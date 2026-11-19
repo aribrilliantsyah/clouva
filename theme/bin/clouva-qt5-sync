@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""clouva-qt5-sync — make Qt5 apps (AppImageLauncher, qBittorrent-qt5, ...) follow the Clouva palette.
+
+Qt5 apps cannot load the Qt6 Klassy style, so without help they fall back to the dated "Fusion" look.
+This writes a qt5ct colour scheme generated from the live ~/.config/kdeglobals (which kde-material-you-colors
+keeps in sync with the wallpaper) and selects the Breeze5 style, with the Clouva UI font.
+
+Writes (only when content changes):
+  ~/.config/qt5ct/colors/clouva.conf
+  ~/.config/qt5ct/qt5ct.conf
+  ~/.config/plasma-workspace/env/clouva-qt5.sh   (QT_QPA_PLATFORMTHEME=qt5ct for Qt5 apps only)
+
+Called from clouva-on-change after every palette regeneration. Safe to run any time; needs no Qt5 at runtime.
+"""
+import configparser, os, pathlib, sys
+
+HOME = pathlib.Path.home()
+KDEGLOBALS = HOME / ".config/kdeglobals"
+QT5CT = HOME / ".config/qt5ct"
+ENV = HOME / ".config/plasma-workspace/env/clouva-qt5.sh"
+STYLE = os.environ.get("CLOUVA_QT5_STYLE", "Breeze")
+
+
+def rgb(s, default):
+    try:
+        r, g, b = [int(x) for x in s.split(",")[:3]]
+        return (r, g, b)
+    except Exception:
+        return default
+
+
+def hexc(c):
+    return "#ff%02x%02x%02x" % c
+
+
+def mix(a, b, t):
+    return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))
+
+
+def lum(c):
+    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+
+
+def write_if_changed(path, text):
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.read_text() == text:
+        return False
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+    return True
+
+
+def main():
+    cp = configparser.RawConfigParser(strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(KDEGLOBALS)
+    except Exception as e:
+        print("clouva-qt5-sync: cannot read kdeglobals:", e, file=sys.stderr)
+        return 0
+
+    def col(section, key, default):
+        return rgb(cp.get(section, key, fallback=""), default)
+
+    win = col("Colors:Window", "BackgroundNormal", (220, 233, 255))
+    win_fg = col("Colors:Window", "ForegroundNormal", (19, 48, 79))
+    view = col("Colors:View", "BackgroundNormal", (241, 243, 252))
+    view_alt = col("Colors:View", "BackgroundAlternate", mix(view, win, 0.4))
+    view_fg = col("Colors:View", "ForegroundNormal", win_fg)
+    btn = col("Colors:Button", "BackgroundNormal", win)
+    btn_fg = col("Colors:Button", "ForegroundNormal", win_fg)
+    sel = col("Colors:Selection", "BackgroundNormal", (0, 94, 145))
+    sel_fg = col("Colors:Selection", "ForegroundNormal", (235, 243, 255))
+    tip = col("Colors:Tooltip", "BackgroundNormal", win)
+    tip_fg = col("Colors:Tooltip", "ForegroundNormal", win_fg)
+    link = col("Colors:View", "ForegroundLink", sel)
+    visited = col("Colors:View", "ForegroundVisited", mix(link, win_fg, 0.4))
+
+    dark = lum(win) < 128
+    black, white = (0, 0, 0), (255, 255, 255)
+    light = mix(win, white, 0.55)
+    midlight = mix(win, white, 0.3)
+    darkc = mix(win, black, 0.35)
+    midc = mix(win, black, 0.2)
+    shadow = mix(win, black, 0.75)
+    ph = mix(view_fg, view, 0.45)
+    bright = white if dark else (255, 255, 255)
+
+    active = [win_fg, btn, light, midlight, darkc, midc, view_fg, bright, btn_fg, view, win, shadow,
+              sel, sel_fg, link, visited, view_alt, black, tip, tip_fg, ph]
+    # Disabled: text fades into its background.
+    dis_fg = mix(win_fg, win, 0.55)
+    disabled = list(active)
+    disabled[0] = dis_fg
+    disabled[6] = mix(view_fg, view, 0.55)
+    disabled[8] = mix(btn_fg, btn, 0.55)
+    disabled[12] = mix(sel, win, 0.5)
+    disabled[13] = mix(sel_fg, win, 0.3)
+
+    def line(name, lst):
+        return "%s=%s" % (name, ", ".join(hexc(c) for c in lst))
+
+    scheme = "[ColorScheme]\n" + "\n".join([line("active_colors", active), line("disabled_colors", disabled),
+                                            line("inactive_colors", active)]) + "\n"
+    changed = write_if_changed(QT5CT / "colors/clouva.conf", scheme)
+
+    font = cp.get("General", "font", fallback="Roboto Flex,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1")
+    fam = font.split(",")[0] or "Roboto Flex"
+    size = (font.split(",") + ["10"])[1] or "10"
+    qfont = '"%s,%s,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"' % (fam, size)
+    conf = (
+        "[Appearance]\n"
+        "color_scheme_path=%s\n"
+        "custom_palette=true\n"
+        "standard_dialogs=default\n"
+        "style=%s\n\n"
+        "[Fonts]\n"
+        "fixed=%s\n"
+        "general=%s\n\n"
+        "[Interface]\n"
+        "activate_item_on_single_click=1\n"
+        "buttonbox_layout=0\n"
+        "cursor_flash_time=1000\n"
+        "dialog_buttons_have_icons=1\n"
+        "double_click_interval=400\n"
+        "gui_effects=@Invalid()\n"
+        "keyboard_scheme=2\n"
+        "menus_have_icons=true\n"
+        "show_shortcuts_in_context_menus=true\n"
+        "stylesheets=@Invalid()\n"
+        "toolbutton_style=4\n"
+        "underline_shortcut=1\n"
+        "wheel_scroll_lines=3\n\n"
+        "[SettingsWindow]\n"
+        "geometry=@Invalid()\n"
+    ) % (QT5CT / "colors/clouva.conf", STYLE, '"Monospace,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"', qfont)
+    # qt5ct only repaints running apps when qt5ct.conf changes -> touching it is the "reload" signal.
+    changed |= write_if_changed(QT5CT / "qt5ct.conf", conf)
+
+    # Qt tries the list left to right. Qt6 finds 'kde' (plasma-integration) and ignores the rest; Qt5 has no
+    # 'kde' plugin, so it falls through to qt5ct. Qt6 behaviour (Klassy + KDE palette) stays untouched.
+    env = ("# Clouva: Qt5 apps follow the Clouva palette via qt5ct (see theme/bin/clouva-qt5-sync).\n"
+           "export QT_QPA_PLATFORMTHEME=kde:qt5ct\n")
+    changed |= write_if_changed(ENV, env)
+    if changed and "--quiet" not in sys.argv:
+        print("clouva-qt5-sync: updated")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

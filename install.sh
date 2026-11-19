@@ -151,6 +151,8 @@ if [ $THEME = 1 ]; then
   . "$DIR/lib/klassy.sh"
   build_klassy || true
   write_klassy_env || true
+  # Qt5 apps (AppImageLauncher, ...) cannot load Klassy: give them a qt5ct palette generated from kdeglobals
+  python3 theme/bin/clouva-qt5-sync --quiet && ok "Qt5 apps themed (qt5ct)" || warn "clouva-qt5-sync failed"
   KROOT="$(klassy_plugin_root)"
   [ -n "$KROOT" ] && export QT_PLUGIN_PATH="$KROOT${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
   if have klassy-settings || [ -n "$KROOT" ]; then

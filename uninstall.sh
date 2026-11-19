@@ -14,7 +14,7 @@ for u in clouva-bar clouva-kmyc clouva-clip-text clouva-clip-image clouva-heal.p
 done
 rm -f "$UNITS"/clouva-*.service "$UNITS"/clouva-*.path "$UNITS/plasma-plasmashell.service.d/clouva-qml.conf"
 rmdir "$UNITS/plasma-plasmashell.service.d" 2>/dev/null
-rm -f "$HOME/.config/plasma-workspace/env/clouva-qml.sh" "$HOME/.config/plasma-workspace/env/clouva-klassy.sh"
+rm -f "$HOME/.config/plasma-workspace/env/clouva-qml.sh" "$HOME/.config/plasma-workspace/env/clouva-klassy.sh" "$HOME/.config/plasma-workspace/env/clouva-qt5.sh"
 [ $SANDBOX = 1 ] || systemctl --user daemon-reload 2>/dev/null
 
 echo "==> helpers"

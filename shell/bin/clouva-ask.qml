@@ -4,7 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Effects
 
-// Clouva "C" hub: one prompt pill, four modes (Search files / Ask AI / Web / Image).
+// Clouva "G" hub: one prompt pill, four modes (Search files / Ask AI / Web / Image).
 // Backend lives in clouva-ask (bridge). Visual language = M3 tonal surfaces, Roboto Flex.
 Window {
     id: win

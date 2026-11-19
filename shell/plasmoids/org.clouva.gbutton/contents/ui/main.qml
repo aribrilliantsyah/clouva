@@ -5,7 +5,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5S
 import org.kde.kirigami as Kirigami
 
-// Clouva shelf "C" button. Left click: Clouva hub (search files, ask AI, web, generate images; same as Meta+G).
+// Clouva shelf "G" button. Left click: Clouva hub (search files, ask AI, web, generate images; same as Meta+G).
 // Middle click: KRunner. Context menu: pick a hub mode.
 PlasmoidItem {
     id: root
@@ -66,7 +66,7 @@ PlasmoidItem {
             Text {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 0
-                text: "C"
+                text: "G"
                 color: m3.fgSurface
                 font.family: m3.font
                 font.pixelSize: Math.round(pill.height * 0.62)

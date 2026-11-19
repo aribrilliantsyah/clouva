@@ -34,7 +34,7 @@ Log out and in once afterwards. Remove with `./uninstall.sh [--purge]`.
 | dir | what |
 |---|---|
 | `shell/qs` | Quickshell bar (clock, quick settings, notifications, clipboard, VPN, tint) |
-| `shell/plasmoids` | `org.clouva.*` plasmoids: launcher, dock "C" button, clock, quick settings, desktop widgets |
+| `shell/plasmoids` | `org.clouva.*` plasmoids: launcher, dock "G" button, clock, quick settings, desktop widgets |
 | `shell/bin`, `shell/libexec` | helpers (`clouva-accent`, `clouva-wallpaper`, `clouva-ask`, `clouva-themefade`, self-heal scripts…) |
 | `shell/layout` | Plasma panel/desktop layout script run by the installer |
 | `kde` | Klassy preset, kde-material-you-colors patch + config, on-change hook |

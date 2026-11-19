@@ -120,6 +120,12 @@ headerbar button { min-height: 28px; padding: 6px 10px; }
 .linked:not(.vertical) > button:not(:last-child), .linked:not(.vertical) > menubutton:not(:last-child), .linked:not(.vertical) > dropdown:not(:last-child) { margin-right: 2px; }
 .linked > button:checked { border-radius: 999px; background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
 
+/* GtkStackSwitcher: same look as Adw.ToggleGroup — pill track, selected = full pill with dark label */
+stackswitcher:not(.vertical) { background-color: @gos_sc_highest; border-radius: 999px; padding: 4px; border-spacing: 0; }
+stackswitcher > button { background-color: transparent; color: @gos_on_surface; border-radius: 999px; box-shadow: none; font-weight: 500; margin: 0; }
+stackswitcher > button:hover { background-color: alpha(currentColor, 0.08); }
+stackswitcher > button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
+
 /* segmented toggle groups (libadwaita 1.7+) */
 toggle-group { background-color: @gos_sc_highest; border-radius: 999px; box-shadow: none; ---group-padding: 4px; }
 toggle-group > toggle { border-radius: 999px; font-weight: 500; }

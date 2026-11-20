@@ -245,6 +245,29 @@ stackswitcher > button:checked { background-color: @gos_primary_container; color
 .linked:not(.vertical) > button, .linked:not(.vertical) > button:first-child, .linked:not(.vertical) > button:last-child { border-radius: 999px; margin-right: 2px; }
 .linked:not(.vertical) > button:last-child { margin-right: 0; }
 
+/* icon-only buttons: perfect circle (equal width/height) instead of oval */
+button.image-button:not(.text-button):not(.flat):not(.titlebutton) { padding: 6px; min-width: 24px; min-height: 24px; border-radius: 999px; }
+button.image-button.text-button { padding: 6px 12px; }
+/* icon-only menu buttons (e.g. file chooser 'new folder'): square content box + big radius = true circle */
+button.popup.toggle:not(.text-button):not(.flat):not(.titlebutton):not(.combo), menubutton > button.toggle:not(.text-button):not(.flat) { padding: 8px; min-width: 24px; min-height: 24px; border-radius: 999px; }
+
+/* path bar (file chooser, Nemo/Thunar): every crumb a full pill, scroll arrows true circles.
+   Selectors out-rank adw-gtk3's `filechooser .path-bar.linked > button:dir(ltr):first-child` rules. */
+filechooser .path-bar.linked > button:not(.x):not(.y):not(.z),
+filechooser .path-bar.linked > button:dir(ltr):first-child:not(.x):not(.y):not(.z), filechooser .path-bar.linked > button:dir(ltr):last-child:not(.x):not(.y):not(.z),
+filechooser .path-bar.linked > button:dir(rtl):first-child:not(.x):not(.y):not(.z), filechooser .path-bar.linked > button:dir(rtl):last-child:not(.x):not(.y):not(.z),
+filechooser .path-bar.linked > button:only-child:not(.x):not(.y):not(.z),
+.path-bar.linked > button:not(.x):not(.y):not(.z):not(.x):not(.y):not(.z),
+.path-bar button.slider-button:not(.x):not(.y):not(.z):not(.x):not(.y):not(.z):not(.x):not(.y):not(.z) {
+  border-radius: 999px; -gtk-outline-radius: 999px;
+  border-top-left-radius: 999px; border-bottom-left-radius: 999px;
+  border-top-right-radius: 999px; border-bottom-right-radius: 999px;
+  margin-right: 2px;
+}
+.path-bar.linked > button:last-child:not(.x):not(.y):not(.z):not(.x):not(.y):not(.z) { margin-right: 0; }
+.path-bar button.slider-button:not(.x):not(.y):not(.z):not(.x):not(.y):not(.z):not(.x):not(.y):not(.z) { min-width: 24px; min-height: 24px; padding: 6px; margin: 0 2px; }
+.path-bar.linked > button:checked:not(.x):not(.y):not(.z):not(.x):not(.y):not(.z) { background-color: @gos_primary_container; color: @gos_on_primary_container; }
+
 /* ------------------------------------------------------------------ misc */
 tooltip, tooltip.background { background-color: @gos_inverse_surface; color: @gos_inverse_on_surface; border-radius: 8px; border: none; box-shadow: none; }
 tooltip * { color: @gos_inverse_on_surface; }

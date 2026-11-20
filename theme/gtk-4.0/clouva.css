@@ -83,6 +83,8 @@ button.destructive-action:hover { background-image: none; background-color: mix(
 button.pill { padding: 12px 32px; min-height: 32px; }
 button.circular, button.image-button.circular { border-radius: 999px; padding: 8px; min-width: 24px; }
 button.image-button { padding: 6px 10px; }
+/* icon-only buttons: perfect circle (equal width/height) instead of oval */
+button.image-button:not(.text-button):not(.flat):not(.pill):not(.card) { padding: 6px; min-width: 24px; min-height: 24px; border-radius: 999px; }
 
 /* Flat contexts. NB: this file is loaded at USER priority for libadwaita apps, so libadwaita's own
    .flat rules never win against the base `button` rule above — every flat context is restated here. */

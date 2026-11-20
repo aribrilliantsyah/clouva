@@ -11,10 +11,16 @@ done
 sum=$(sha256sum < "$tmp" | cut -d' ' -f1)
 state=${XDG_RUNTIME_DIR:-/tmp}/clouva-clip-image.sum
 now=$(date +%s%N)
-# Loop guard: our own wl-copy re-announces the same image within a moment -> ignore only that echo.
-# (A later, genuine re-copy of the same image must still be taken over, otherwise it dies with the source app.)
-read -r last_sum last_ns < "$state" 2>/dev/null
-if [ "$last_sum" = "$sum" ] && [ -n "$last_ns" ] && [ $(( (now - last_ns) / 1000000 )) -lt 1500 ]; then exit 0; fi
+# Loop guard: our own wl-copy re-announces the image it just took over, and that echo offers ONLY image/png.
+# Skip just that echo. Any richer offer (Spectacle's toolbar Copy = png + x-qt-image + x-kde-force-image-copy,
+# a browser, ...) must always be taken over, even when it is the same picture seconds after the first copy;
+# otherwise the selection stays owned by the source app and pastes empty once that app closes.
+mimes=$(wl-paste -l 2>/dev/null)
+if [ -r "$state" ]; then
+  read -r last_sum last_ns < "$state"
+  if [ "$last_sum" = "$sum" ] && [ "$mimes" = "image/png" ] && [ -n "$last_ns" ] \
+     && [ $(( (now - last_ns) / 1000000 )) -lt 5000 ]; then exit 0; fi
+fi
 echo "$sum $now" > "$state"
 cliphist -max-items 200 store < "$tmp"
 setsid -f wl-copy --type image/png < "$tmp" >/dev/null 2>&1

@@ -65,8 +65,8 @@ button:hover { background-image: none; background-color: mix(@gos_secondary_cont
 /* pressed/selected keeps DARK text (on-primary-container) so a click never flips the label to white */
 button:active, button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
 button:checked:hover { background-color: mix(@gos_primary_container, @gos_on_primary_container, 0.08); }
-/* M3 Expressive shape morph: pressed pill squares off */
-button:active:not(.circular):not(.flat) { border-radius: 12px; }
+/* pressed state keeps its shape (circle stays circle, pill stays pill) */
+button:active:not(.flat):not(.titlebutton):not(.card) { border-radius: 999px; }
 
 button.suggested-action, button.default {
   background-color: @gos_primary;

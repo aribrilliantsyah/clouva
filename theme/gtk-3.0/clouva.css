@@ -42,7 +42,7 @@ button {
 button { background-color: @gos_secondary_container; color: @gos_on_secondary_container; }
 button:hover { background-color: mix(@gos_secondary_container, @gos_on_secondary_container, 0.08); }
 button:active, button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
-button:active:not(.circular):not(.flat):not(.titlebutton) { border-radius: 12px; }
+button:active:not(.flat):not(.titlebutton):not(.card) { border-radius: 999px; }
 button.suggested-action, button.default { background-color: @gos_primary; color: @gos_on_primary; }
 button.suggested-action:hover { background-color: mix(@gos_primary, @gos_on_primary, 0.08); }
 button.destructive-action { background-color: @gos_error_container; color: @gos_on_error_container; }

@@ -41,7 +41,7 @@ button {
 }
 button { background-color: @gos_secondary_container; color: @gos_on_secondary_container; }
 button:hover { background-color: mix(@gos_secondary_container, @gos_on_secondary_container, 0.08); }
-button:active, button:checked { background-color: @gos_primary; color: @gos_on_primary; }
+button:active, button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
 button:active:not(.circular):not(.flat):not(.titlebutton) { border-radius: 12px; }
 button.suggested-action, button.default { background-color: @gos_primary; color: @gos_on_primary; }
 button.suggested-action:hover { background-color: mix(@gos_primary, @gos_on_primary, 0.08); }
@@ -222,9 +222,11 @@ notebook > header tab {
   box-shadow: none;
 }
 notebook > header tab:hover { background-color: alpha(currentColor, 0.08); }
-notebook > header tab:checked { background-color: @gos_secondary_container; color: @gos_on_secondary_container; box-shadow: none; }
+notebook > header tab:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; box-shadow: none; }
 notebook > stack:not(:only-child) { background-color: @view_bg_color; border-radius: 16px; }
-stackswitcher > button:checked { background-color: @gos_secondary_container; color: @gos_on_secondary_container; }
+stackswitcher > button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
+.linked:not(.vertical) > button, .linked:not(.vertical) > button:first-child, .linked:not(.vertical) > button:last-child { border-radius: 999px; margin-right: 2px; }
+.linked:not(.vertical) > button:last-child { margin-right: 0; }
 
 /* ------------------------------------------------------------------ misc */
 tooltip, tooltip.background { background-color: @gos_inverse_surface; color: @gos_inverse_on_surface; border-radius: 8px; border: none; box-shadow: none; }

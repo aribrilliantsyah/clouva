@@ -119,6 +119,10 @@ headerbar button { min-height: 28px; padding: 6px 10px; }
 .linked > button:last-child, .linked > menubutton:last-child > button, .linked > dropdown:last-child > button { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
 .linked:not(.vertical) > button:not(:last-child), .linked:not(.vertical) > menubutton:not(:last-child), .linked:not(.vertical) > dropdown:not(:last-child) { margin-right: 2px; }
 .linked > button:checked { border-radius: 999px; background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
+/* linked ToggleButton rows used as tabs (Faugus, etc.): every segment a full pill, selected one filled — never half-round */
+.linked:not(.vertical) > button.toggle, .linked:not(.vertical) > button.toggle:first-child, .linked:not(.vertical) > button.toggle:last-child,
+.linked:not(.vertical) > togglebutton > button, .linked:not(.vertical) > togglebutton:first-child > button, .linked:not(.vertical) > togglebutton:last-child > button { border-radius: 999px; }
+.linked:not(.vertical) > button.toggle:not(:checked) { background-color: @gos_sc_highest; color: @gos_on_surface; }
 
 /* GtkStackSwitcher: same look as Adw.ToggleGroup — pill track, selected = full pill with dark label */
 stackswitcher:not(.vertical) { background-color: @gos_sc_highest; border-radius: 999px; padding: 4px; border-spacing: 0; }

@@ -178,6 +178,15 @@ def roles(s, dark):
         "active_toggle_fg_color": s["onSurface"],
         "panel_bg_color": s["inverseSurface"], "panel_fg_color": s["inverseOnSurface"],
     }
+    # "active" fill must match the shell (clouva-quicksettings M3.qml): light = primary washed 78% toward the window
+    # surface, dark = primary itself. The raw M3 primaryContainer (#00a5fb) is far brighter than anything in the shell.
+    surf = r["window_bg_color"]
+    if dark:
+        r["gos_primary_container"] = s["primary"]
+        r["gos_on_primary_container"] = mix(s["primary"], "#000000", 0.78)
+    else:
+        r["gos_primary_container"] = mix(s["primary"], surf, 0.78)
+        r["gos_on_primary_container"] = mix(s["primary"], "#000000", 0.55)
     alpha = "0.36" if dark else "0.08"
     r.update({
         "shade_color": f"rgba(0,0,0,{alpha})", "card_shade_color": f"rgba(0,0,0,{alpha})",

@@ -224,7 +224,24 @@ notebook > header tab {
 notebook > header tab:hover { background-color: alpha(currentColor, 0.08); }
 notebook > header tab:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; box-shadow: none; }
 notebook > stack:not(:only-child) { background-color: @view_bg_color; border-radius: 16px; }
-stackswitcher > button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; }
+notebook > header.top > tabs > tab, notebook > header.bottom > tabs > tab, notebook > header.left > tabs > tab, notebook > header.right > tabs > tab,
+notebook > header > tabs > tab:checked, notebook > header.top > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked {
+  border: none; border-radius: 999px; box-shadow: none; background-image: none; }
+notebook > header.top > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked, notebook > header > tabs > tab:checked {
+  background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
+notebook > header > tabs > tab:not(.reorderable-page):hover, notebook > header > tabs > tab:not(.reorderable-page):checked,
+notebook > header.top > tabs > tab:not(.reorderable-page):hover, notebook > header.top > tabs > tab:not(.reorderable-page):checked,
+notebook > header.bottom > tabs > tab:not(.reorderable-page):hover, notebook > header.bottom > tabs > tab:not(.reorderable-page):checked,
+notebook > header.left > tabs > tab:not(.reorderable-page):hover, notebook > header.left > tabs > tab:not(.reorderable-page):checked,
+notebook > header.right > tabs > tab:not(.reorderable-page):hover, notebook > header.right > tabs > tab:not(.reorderable-page):checked { box-shadow: none; }
+notebook > header.top, notebook > header.bottom, notebook > header.left, notebook > header.right { border: none; }
+notebook > header > tabs { margin: 0; }
+/* stackswitcher: pill track + pill segments, same as GTK4 */
+stackswitcher:not(.vertical) { background-color: @gos_sc_highest; border-radius: 999px; padding: 4px; }
+stackswitcher > button { background-color: transparent; background-image: none; color: @gos_on_surface; border-radius: 999px; box-shadow: none; font-weight: 500; margin: 0; }
+stackswitcher > button:hover { background-color: alpha(currentColor, 0.08); }
+stackswitcher > button:checked { background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
+.linked:not(.vertical) > button.toggle:not(:checked) { background-color: @gos_sc_highest; color: @gos_on_surface; }
 .linked:not(.vertical) > button, .linked:not(.vertical) > button:first-child, .linked:not(.vertical) > button:last-child { border-radius: 999px; margin-right: 2px; }
 .linked:not(.vertical) > button:last-child { margin-right: 0; }
 

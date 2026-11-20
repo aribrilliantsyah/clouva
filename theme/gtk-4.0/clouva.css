@@ -114,9 +114,12 @@ headerbar button.destructive-action, actionbar button.destructive-action, row bu
 headerbar button { min-height: 28px; padding: 6px 10px; }
 
 /* linked groups → M3 connected button group */
-.linked > button, .linked > menubutton > button, .linked > dropdown > button { border-radius: 6px; }
-.linked > button:first-child, .linked > menubutton:first-child > button, .linked > dropdown:first-child > button { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
-.linked > button:last-child, .linked > menubutton:last-child > button, .linked > dropdown:last-child > button { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+.linked.vertical > button, .linked.vertical > menubutton > button, .linked.vertical > dropdown > button { border-radius: 6px; }
+.linked.vertical > button:first-child, .linked.vertical > menubutton:first-child > button, .linked.vertical > dropdown:first-child > button { border-top-left-radius: 16px; border-top-right-radius: 16px; }
+.linked.vertical > button:last-child, .linked.vertical > menubutton:last-child > button, .linked.vertical > dropdown:last-child > button { border-bottom-left-radius: 16px; border-bottom-right-radius: 16px; }
+/* horizontal linked rows: every segment is a full pill (uniform with stackswitcher / toggle-group) */
+.linked:not(.vertical) > button, .linked:not(.vertical) > menubutton > button, .linked:not(.vertical) > dropdown > button,
+.linked:not(.vertical) > button:first-child, .linked:not(.vertical) > button:last-child { border-radius: 999px; }
 .linked:not(.vertical) > button:not(:last-child), .linked:not(.vertical) > menubutton:not(:last-child), .linked:not(.vertical) > dropdown:not(:last-child) { margin-right: 2px; }
 .linked > button:checked { border-radius: 999px; background-color: @gos_primary_container; color: @gos_on_primary_container; font-weight: 600; }
 /* linked ToggleButton rows used as tabs (Faugus, etc.): every segment a full pill, selected one filled — never half-round */

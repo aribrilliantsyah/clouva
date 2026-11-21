@@ -44,10 +44,10 @@ index 7bb375b..ac8805e 100644
  static constexpr int TabBar_TabOverlap = 1;
  static constexpr int TabBar_BaseOverlap = 2;
 diff --git a/kstyle/breezestyle.cpp b/kstyle/breezestyle.cpp
-index 7ad8d79..7a67cac 100644
+index 7ad8d79..07dd3c8 100644
 --- a/kstyle/breezestyle.cpp
 +++ b/kstyle/breezestyle.cpp
-@@ -39,9 +39,12 @@
+@@ -39,9 +39,13 @@
  #include <QGraphicsItem>
  #include <QGraphicsProxyWidget>
  #include <QGraphicsView>
@@ -56,11 +56,12 @@ index 7ad8d79..7a67cac 100644
  #include <QGroupBox>
  #include <QItemDelegate>
  #include <QLineEdit>
++#include <QPointer>
 +#include <QPlainTextEdit>
  #include <QMainWindow>
  #include <QMdiArea>
  #include <QMenu>
-@@ -331,12 +334,95 @@ Style::~Style()
+@@ -331,12 +335,161 @@ Style::~Style()
  }
  
  //______________________________________________________________
@@ -72,6 +73,68 @@ index 7ad8d79..7a67cac 100644
 +    }();
 +    return v;
 +}
++
++class TextEditorPaletteFixer : public QObject
++{
++public:
++    explicit TextEditorPaletteFixer(QWidget *w)
++        : QObject(w)
++        , m_w(w)
++    {
++        w->installEventFilter(this);
++        apply();
++    }
++    bool eventFilter(QObject *o, QEvent *e) override
++    {
++        // KLineEdit::event() answers every PaletteChange by re-reading HighlightedText from the application
++        // palette (dark text), undoing us; hide our own change from it
++        if (o == m_w && m_busy && e->type() == QEvent::PaletteChange) {
++            return true;
++        }
++        if (o == m_w && !m_busy) {
++            switch (e->type()) {
++            case QEvent::PaletteChange:
++            case QEvent::Show:
++            case QEvent::FocusIn:
++            case QEvent::FocusOut:
++            case QEvent::StyleChange:
++                QMetaObject::invokeMethod(this, [this]() { apply(); }, Qt::QueuedConnection);
++                break;
++            default:
++                break;
++            }
++        }
++        return false;
++    }
++    void apply()
++    {
++        if (m_busy || !m_w) {
++            return;
++        }
++        m_busy = true;
++        QPalette pal = m_w->palette();
++        bool changed = false;
++        for (auto g : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
++            const QColor hl = pal.color(g, QPalette::Highlight);
++            const QColor base = pal.color(g, QPalette::Base);
++            const QColor text = pal.color(g, QPalette::Text);
++            const QColor ht = qAbs(hl.lightness() - base.lightness()) > qAbs(hl.lightness() - text.lightness()) ? base : text;
++            if (pal.color(g, QPalette::HighlightedText) != ht) {
++                pal.setColor(g, QPalette::HighlightedText, ht);
++                changed = true;
++            }
++        }
++        if (changed) {
++            m_w->setPalette(pal);
++            m_w->update();
++        }
++        m_busy = false;
++    }
++
++private:
++    QPointer<QWidget> m_w;
++    bool m_busy = false;
++};
 +
 +class TextPaletteFixer : public QObject
 +{
@@ -148,6 +211,10 @@ index 7ad8d79..7a67cac 100644
 +            pal.setColor(g, QPalette::HighlightedText, ht);
 +        }
 +        widget->setPalette(pal);
++        if (textEditor && !widget->property("_klassy_te_fixer").toBool()) {
++            widget->setProperty("_klassy_te_fixer", true);
++            new TextEditorPaletteFixer(widget);
++        }
 +        if (auto gv = qobject_cast<QGraphicsView *>(widget)) {
 +            new TextPaletteFixer(gv, pal);
 +        }
@@ -156,7 +223,7 @@ index 7ad8d79..7a67cac 100644
      // register widget to animations
      _animations->registerWidget(widget);
      _windowManager->registerWidget(widget);
-@@ -1470,6 +1556,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
+@@ -1470,6 +1623,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
          }
      }
  
@@ -178,7 +245,7 @@ index 7ad8d79..7a67cac 100644
      painter->save();
  
      // call function if implemented
-@@ -5187,6 +5288,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
+@@ -5187,6 +5355,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
          }
      }
  
@@ -192,7 +259,7 @@ index 7ad8d79..7a67cac 100644
      // Focus decoration
      QColor focusColor = color;
      if (!hasCustomBackground) {
-@@ -6402,7 +6510,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6402,7 +6577,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          // icon mode
          QIcon::Mode mode;
          if (enabled) {
@@ -201,7 +268,7 @@ index 7ad8d79..7a67cac 100644
          } else {
              mode = QIcon::Disabled;
          }
-@@ -6429,7 +6537,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6429,7 +6604,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          const ArrowOrientation orientation(reverseLayout ? ArrowLeft : ArrowRight);
  
          // color
@@ -210,7 +277,7 @@ index 7ad8d79..7a67cac 100644
  
          // render
          _helper->renderArrow(painter, arrowRect, arrowColor, orientation);
-@@ -6447,7 +6555,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6447,7 +6622,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          painter->setFont(menuItemOption->font);
  
          // color role
@@ -220,7 +287,7 @@ index 7ad8d79..7a67cac 100644
  
          // locate accelerator and render
          const int tabPosition(text.indexOf(QLatin1Char('\t')));
-@@ -7261,7 +7370,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
+@@ -7261,7 +7437,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
      auto old = option->state;
      // clear the State_HasFocus bit
      const_cast<QStyleOption *>(option)->state &= ~State_HasFocus;

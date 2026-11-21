@@ -146,7 +146,7 @@ def main():
     # Qt tries the list left to right. Qt6 finds 'kde' (plasma-integration) and ignores the rest; Qt5 has no
     # 'kde' plugin, so it falls through to qt5ct. Qt6 behaviour (Klassy + KDE palette) stays untouched.
     env = ("# Clouva: Qt5 apps follow the Clouva palette via qt5ct (see theme/bin/clouva-qt5-sync).\n"
-           "export QT_QPA_PLATFORMTHEME=kde:qt5ct\n")
+           "export QT_QPA_PLATFORMTHEME=qt5ct:kde\n")
     changed |= write_if_changed(ENV, env)
     if changed and "--quiet" not in sys.argv:
         print("clouva-qt5-sync: updated")

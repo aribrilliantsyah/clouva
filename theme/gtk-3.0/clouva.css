@@ -24,7 +24,7 @@ headerbar, .titlebar:not(headerbar) {
 }
 headerbar:backdrop, .titlebar:backdrop { background-color: @headerbar_bg_color; }
 headerbar .title { font-weight: 600; }
-headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 26px; min-height: 26px; padding: 2px; margin: 0 2px; border-radius: 999px; background-color: transparent; color: @headerbar_fg_color; }
+headerbar button.titlebutton, .titlebar button.titlebutton { min-width: 26px; min-height: 26px; padding: 2px; margin: 0 4px; border-radius: 999px; background-color: alpha(currentColor, 0.10); color: @headerbar_fg_color; }
 headerbar button.titlebutton:hover, .titlebar button.titlebutton:hover { background-color: alpha(currentColor, 0.10); }
 headerbar button.titlebutton.close:hover { background-color: @error_bg_color; color: @error_fg_color; }
 

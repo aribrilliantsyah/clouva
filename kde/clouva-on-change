@@ -9,5 +9,11 @@ export PATH="$HOME/.local/bin:$PATH"
 command -v clouva-gtk-sync >/dev/null && timeout 60 clouva-gtk-sync --quiet >/dev/null 2>&1
 command -v clouva-qt5-sync >/dev/null && timeout 20 clouva-qt5-sync --quiet >/dev/null 2>&1
 command -v clouva-panel-fg >/dev/null && timeout 30 clouva-panel-fg >/dev/null 2>&1
+# kmyc forces the Klassy window outline to 100% opacity, which looks like a hard jagged ring on rounded corners; soften it
+K="$HOME/.config/klassy/klassyrc"
+if [ -f "$K" ] && grep -q '^WindowOutlineCustomColorOpacityActive=100' "$K"; then
+  sed -i 's/^WindowOutlineCustomColorOpacityActive=.*/WindowOutlineCustomColorOpacityActive=45/; s/^WindowOutlineCustomColorOpacityInactive=.*/WindowOutlineCustomColorOpacityInactive=45/' "$K"
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1
+fi
 mkdir -p "$HOME/.cache" && touch "$HOME/.cache/clouva-colors-done"
 exit 0

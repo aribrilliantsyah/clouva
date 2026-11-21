@@ -33,6 +33,13 @@ preferencesgroup > box > box.header .title { color: @gos_primary; font-weight: 6
 /* ------------------------------------------------------------------ window + headerbar */
 window.csd, window.solid-csd { border-radius: 16px; }
 window.csd { outline-color: transparent; }
+/* Soft Klassy-like shadow + hairline accent outline (libadwaita default is faint on light surfaces) */
+window.csd:not(.maximized):not(.tiled):not(.fullscreen):not(.solid-csd) {
+  box-shadow: 0 0 0 1px alpha(@gos_primary, 0.38), 0 6px 14px 0 rgba(0,0,0,0.20), 0 14px 36px 6px rgba(0,0,0,0.26);
+}
+window.csd:backdrop:not(.maximized):not(.tiled):not(.fullscreen):not(.solid-csd) {
+  box-shadow: 0 0 0 1px alpha(@gos_outline, 0.55), 0 4px 10px 0 rgba(0,0,0,0.12), 0 10px 28px 4px rgba(0,0,0,0.16);
+}
 window.csd.maximized, window.csd.tiled, window.csd.fullscreen { border-radius: 0; }
 
 headerbar, .top-bar, .bottom-bar, toolbarview > .top-bar headerbar {
@@ -45,8 +52,9 @@ headerbar, .top-bar, .bottom-bar, toolbarview > .top-bar headerbar {
 headerbar { padding: 6px 10px; }
 headerbar:backdrop { background-color: @headerbar_bg_color; }
 /* window controls mirror Klassy (StyleMaterialCentered, no background until hover, red close) */
-windowcontrols > button { min-width: 30px; min-height: 30px; padding: 0; margin: 0 2px; background: none; box-shadow: none; }
-windowcontrols > button > image { background-color: transparent; border-radius: 999px; padding: 7px; box-shadow: none; }
+windowcontrols > button { min-width: 30px; min-height: 30px; padding: 0; margin: 0 4px; background: none; box-shadow: none; }
+windowcontrols > button > image { background-color: alpha(currentColor, 0.10); border-radius: 999px; padding: 5px; -gtk-icon-size: 20px; -gtk-icon-style: symbolic; box-shadow: none; opacity: 1; }
+windowcontrols:backdrop > button > image { background-color: alpha(currentColor, 0.06); }
 windowcontrols > button:hover > image { background-color: alpha(currentColor, 0.10); }
 windowcontrols > button:active > image { background-color: alpha(currentColor, 0.16); }
 windowcontrols > button.close:hover > image { background-color: @error_bg_color; color: @error_fg_color; }

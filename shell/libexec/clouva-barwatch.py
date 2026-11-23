@@ -166,7 +166,9 @@ def do_sample():
     emit(c or "none")
     return False
 
+got = [False]
 def on_update(arg):
+    got[0] = True
     try: t = json.loads(arg)
     except Exception: t = None
     if t and t.get("dbg") and os.environ.get("BW_DEBUG"): sys.stderr.write(t["dbg"] + "\n")
@@ -186,19 +188,36 @@ def call(conn, sender, path, iface, method, params, inv):
 def acquired(conn, name):
     node = Gio.DBusNodeInfo.new_for_xml(XML)
     conn.register_object(PATH, node.interfaces[0], call, None, None)
-    load_script()
+    # KWin dropped the first send() when the script was loaded right at name acquisition
+    GLib.timeout_add(800, lambda: (load_script(), False)[1])
+    # KWin sometimes accepts the script but its first send() never arrives (race with name ownership):
+    # until an Update shows up, reload the script every 2s (max 8 tries)
+    tries = [0]
+    def watchdog():
+        if got[0] or tries[0] >= 8: return False
+        tries[0] += 1; load_script(); return True
+    GLib.timeout_add(2800, watchdog)
 
-def load_script():
-    path = os.path.join(tempfile.gettempdir(), "clouva-barwatch.js")
-    open(path, "w").write(KWIN_JS)
+# KWin keeps a script registered under its plugin name even after the daemon died; reloading the same
+# name then silently produces no updates (bar never tints). So: unload the legacy name, and use a
+# per-process name that is always fresh.
+SCRIPT_NAME = "clouva-barwatch-%d" % os.getpid()
+
+def unload(name):
     try:
         bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                      GLib.Variant("(s)", ("clouva-barwatch",)), None, Gio.DBusCallFlags.NONE, 2000, None)
+                      GLib.Variant("(s)", (name,)), None, Gio.DBusCallFlags.NONE, 2000, None)
     except Exception: pass
+
+def load_script():
+    path = os.path.join(tempfile.gettempdir(), "clouva-barwatch-%d.js" % os.getpid())
+    open(path, "w").write(KWIN_JS)
+    unload("clouva-barwatch"); unload(SCRIPT_NAME)
     try:
         r = bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
-                          GLib.Variant("(ss)", (path, "clouva-barwatch")), None, Gio.DBusCallFlags.NONE, 3000, None)
+                          GLib.Variant("(ss)", (path, SCRIPT_NAME)), None, Gio.DBusCallFlags.NONE, 3000, None)
         sid = r.unpack()[0]
+        if sid < 0: raise RuntimeError("loadScript returned %d" % sid)
         bus.call_sync("org.kde.KWin", "/Scripting/Script%d" % sid, "org.kde.kwin.Script", "run",
                       None, None, Gio.DBusCallFlags.NONE, 3000, None)
     except Exception as e:
@@ -210,10 +229,13 @@ def lost(conn, name):
 GLib.timeout_add(400, tick)
 GLib.timeout_add(300, lambda: (wall(), False)[1])
 Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.REPLACE, acquired, lost)
+loop = GLib.MainLoop()
+import signal
+for sig in (signal.SIGTERM, signal.SIGINT):
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, lambda: (loop.quit(), False)[1])
 try:
-    GLib.MainLoop().run()
+    loop.run()
 finally:
-    try:
-        bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                      GLib.Variant("(s)", ("clouva-barwatch",)), None, Gio.DBusCallFlags.NONE, 2000, None)
+    unload(SCRIPT_NAME)
+    try: os.unlink(os.path.join(tempfile.gettempdir(), "clouva-barwatch-%d.js" % os.getpid()))
     except Exception: pass

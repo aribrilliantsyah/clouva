@@ -218,7 +218,8 @@ def load_script():
                           GLib.Variant("(ss)", (path, SCRIPT_NAME)), None, Gio.DBusCallFlags.NONE, 3000, None)
         sid = r.unpack()[0]
         if sid < 0: raise RuntimeError("loadScript returned %d" % sid)
-        bus.call_sync("org.kde.KWin", "/Scripting/Script%d" % sid, "org.kde.kwin.Script", "run",
+        # Script<id>.run is unreliable on Plasma 6.8 (loads, never executes); Scripting.start runs all loaded scripts
+        bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start",
                       None, None, Gio.DBusCallFlags.NONE, 3000, None)
     except Exception as e:
         sys.stderr.write("kwin script load failed: %s\n" % e)

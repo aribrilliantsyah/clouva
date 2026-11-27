@@ -63,7 +63,7 @@ windowcontrols > button.close:hover > image { background-color: @error_bg_color;
 button {
   border-radius: 999px;
   min-height: 24px;
-  padding: 6px 16px;
+  padding: 4px 16px;
   font-weight: 500;
   transition: background-color 160ms var(--gos-ease), border-radius 220ms var(--gos-ease), box-shadow 160ms var(--gos-ease);
 }
@@ -88,11 +88,11 @@ button.destructive-action {
   color: @gos_on_error_container;
 }
 button.destructive-action:hover { background-image: none; background-color: mix(@gos_error_container, @gos_on_error_container, 0.08); }
-button.pill { padding: 12px 32px; min-height: 32px; }
-button.circular, button.image-button.circular { border-radius: 999px; padding: 8px; min-width: 24px; }
-button.image-button { padding: 6px 10px; }
+button.pill { padding: 8px 28px; min-height: 24px; }
+button.circular, button.image-button.circular { border-radius: 999px; padding: 4px; min-width: 24px; min-height: 24px; }
+button.image-button { padding: 4px 10px; }
 /* icon-only buttons: perfect circle (equal width/height) instead of oval */
-button.image-button:not(.text-button):not(.flat):not(.pill):not(.card) { padding: 6px; min-width: 24px; min-height: 24px; border-radius: 999px; }
+button.image-button:not(.text-button):not(.flat):not(.pill):not(.card) { padding: 4px; min-width: 24px; min-height: 24px; border-radius: 999px; }
 
 /* Flat contexts. NB: this file is loaded at USER priority for libadwaita apps, so libadwaita's own
    .flat rules never win against the base `button` rule above — every flat context is restated here. */
@@ -121,7 +121,7 @@ actionbar button.suggested-action, row button.suggested-action { background-colo
 headerbar button.destructive-action, actionbar button.destructive-action, row button.destructive-action {
   background-color: @gos_error_container; color: @gos_on_error_container;
 }
-headerbar button { min-height: 28px; padding: 6px 10px; }
+headerbar button { min-height: 24px; padding: 4px 10px; }
 
 /* linked groups → M3 connected button group */
 .linked.vertical > button, .linked.vertical > menubutton > button, .linked.vertical > dropdown > button { border-radius: 6px; }
@@ -153,7 +153,7 @@ entry, spinbutton, passwordentry, searchentry, textview.card, .linked > entry {
   background-color: @gos_sc_highest;
   color: @gos_on_surface;
   border-radius: 12px;
-  min-height: 36px;
+  min-height: 32px;
   padding-left: 14px; padding-right: 14px;
   box-shadow: none;
   outline: 0 solid transparent;
@@ -163,7 +163,7 @@ entry:hover, spinbutton:hover, searchentry:hover { background-color: mix(@gos_sc
 entry:focus-within, spinbutton:focus-within, searchentry:focus-within {
   outline: 2px solid @gos_primary; outline-offset: -2px;
 }
-searchentry, entry.search { border-radius: 999px; min-height: 40px; padding-left: 16px; }
+searchentry, entry.search { border-radius: 999px; min-height: 32px; padding-left: 16px; }
 spinbutton > button { border-radius: 999px; background-color: transparent; margin: 3px; }
 spinbutton > button:hover { background-color: alpha(currentColor, 0.08); }
 entry.error, spinbutton.error { outline: 2px solid @error_color; outline-offset: -2px; }
@@ -320,7 +320,7 @@ popover > contents, popover.menu > contents, popover.background > contents {
 popover > arrow, popover.background > arrow { background-color: @popover_bg_color; border: none; }
 popover.menu modelbutton, popover.menu > contents > stack > box > modelbutton {
   border-radius: 12px;
-  min-height: 40px;
+  min-height: 32px;
   padding: 0 14px;
 }
 popover.menu modelbutton:hover, popover.menu modelbutton:selected { background-color: alpha(@gos_on_surface, 0.08); }
@@ -339,14 +339,14 @@ window.messagedialog .dialog-action-area > button, alertdialog .response-area > 
   border-radius: 999px;
 }
 alertdialog .response-area, window.messagedialog .response-area { padding: 12px 18px 20px; border-spacing: 8px; border: none; }
-alertdialog .response-area > button, window.messagedialog .response-area > button { min-height: 40px; }
+alertdialog .response-area > button, window.messagedialog .response-area > button { min-height: 24px; }
 alertdialog sheet { background-color: @dialog_bg_color; }
 
 /* ------------------------------------------------------------------ tabs */
 notebook > header { background-color: transparent; box-shadow: none; border: none; }
 notebook > header > tabs > tab {
   border-radius: 999px;
-  min-height: 32px;
+  min-height: 24px;
   padding: 4px 16px;
   margin: 4px 2px;
   box-shadow: none;

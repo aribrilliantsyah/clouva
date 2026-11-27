@@ -31,7 +31,7 @@ headerbar button.titlebutton.close:hover { background-color: @error_bg_color; co
 /* ------------------------------------------------------------------ buttons */
 button {
   border-radius: 999px;
-  padding: 6px 16px;
+  padding: 4px 16px;
   min-height: 24px;
   font-weight: 500;
   border: none;
@@ -78,13 +78,13 @@ entry, spinbutton:not(.vertical), spinbutton.vertical > entry {
   color: @gos_on_surface;
   border-radius: 12px;
   border: none;
-  min-height: 36px;
+  min-height: 32px;
   padding-left: 14px; padding-right: 14px;
   box-shadow: none;
 }
 spinbutton:not(.vertical) > entry { background: transparent; box-shadow: none; padding: 0; min-height: 0; }
 entry:focus, spinbutton:focus { box-shadow: inset 0 0 0 2px @gos_primary; }
-entry.search { border-radius: 999px; min-height: 40px; }
+entry.search { border-radius: 999px; min-height: 32px; }
 spinbutton:not(.vertical) > button { border-radius: 999px; background-color: transparent; margin: 3px; padding: 4px; }
 spinbutton:not(.vertical) > button:hover { background-color: alpha(currentColor, 0.08); }
 combobox > box > button.combo, button.combo {
@@ -197,7 +197,7 @@ menu, .menu, .context-menu, popover.background, popover.menu {
 window.popup.csd, window.popup decoration { border-radius: 16px; box-shadow: 0 2px 6px 2px rgba(0,0,0,0.14); }
 menu menuitem, .menu menuitem, popover modelbutton {
   border-radius: 12px;
-  min-height: 36px;
+  min-height: 32px;
   padding: 0 14px;
 }
 menu menuitem:hover, .menu menuitem:hover, popover modelbutton:hover { background-color: alpha(@gos_on_surface, 0.08); color: @popover_fg_color; }
@@ -209,7 +209,7 @@ menubar > menuitem:hover { background-color: alpha(currentColor, 0.08); box-shad
 /* ------------------------------------------------------------------ dialogs: 28px */
 messagedialog.csd, messagedialog decoration, dialog.csd decoration { border-radius: 28px; }
 messagedialog .dialog-action-area { padding: 8px 18px 20px; border: none; }
-messagedialog .dialog-action-area button { border-radius: 999px; min-height: 36px; margin: 0 4px; }
+messagedialog .dialog-action-area button { border-radius: 999px; min-height: 24px; margin: 0 4px; }
 
 /* ------------------------------------------------------------------ tabs */
 notebook, notebook > header { background-color: transparent; border: none; box-shadow: none; }

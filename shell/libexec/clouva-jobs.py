@@ -96,13 +96,36 @@ def handle(iface, member, path, a):
     return False
 
 
+JOBS_PATH = "/org/kde/notificationmanager/jobs"
+registered = set()
+
+
+def poll_registry():
+    """Ask plasmashell which JobView objects exist. Queued jobs register but stay silent until they start."""
+    global registered, dirty
+    try:
+        r = qconn.call_sync("org.kde.JobViewServer", JOBS_PATH, "org.freedesktop.DBus.Introspectable",
+                           "Introspect", None, GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 1500, None)
+        import re
+        now = {JOBS_PATH + "/" + n for n in re.findall(r'<node name="(JobView_\d+)"', r.unpack()[0])}
+    except Exception:
+        return True
+    for p in now - registered:
+        job(p); dirty = True
+    for p in registered - now:     # gone from the server = finished
+        j = jobs.get(p)
+        if j and j["state"] == "run": finish(j); dirty = True
+    registered = now
+    return True
+
+
 def emit():
     global dirty, last_out
     now = time.time()
     for p in [p for p, j in jobs.items() if j["state"] != "run" and now - j["tend"] > KEEP_DONE]:
         del jobs[p]; dirty = True
     for j in jobs.values():   # client died without terminate(): drop silently after 30 s of silence
-        if j["state"] == "run" and not j["suspended"] and now - j["seen"] > 30: finish(j, True); j["tend"] = now - KEEP_DONE + 1
+        if j["state"] == "run" and not j["suspended"] and now - j["seen"] > 30 and j["id"] not in registered: finish(j, True); j["tend"] = now - KEEP_DONE + 1
     for j in jobs.values():
         if j["state"] == "run": j["elapsed"] = max(j["elapsed"], int(now - j["t0"]))
     out = json.dumps({"jobs": [{k: v for k, v in j.items() if k not in ("t0", "tend", "seen")} for j in jobs.values()]},
@@ -114,7 +137,13 @@ def emit():
     return True
 
 
+conn = None
+qconn = None     # normal connection for queries (a monitor connection cannot send calls)
+
+
 def main():
+    global conn, qconn
+    qconn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     addr = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
     conn = Gio.DBusConnection.new_for_address_sync(
         addr, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
@@ -125,6 +154,8 @@ def main():
         "type='method_call',interface='org.kde.JobViewV2'"], 0))
     conn.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring",
                    "BecomeMonitor", rules, None, Gio.DBusCallFlags.NONE, -1, None)
+    GLib.timeout_add(2000, poll_registry)
+    poll_registry()
     GLib.timeout_add(400, emit)
     print(json.dumps({"jobs": []}), flush=True)
     GLib.MainLoop().run()

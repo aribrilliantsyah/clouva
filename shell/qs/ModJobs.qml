@@ -9,7 +9,7 @@ Module {
     Txt {
         visible: Jobs.count > 0
         color: m.fg; font.pixelSize: Cfg.get("fontSize"); font.features: { "tnum": 1 }
-        text: (Jobs.percent >= 0 ? Math.round(Jobs.percent) + "%  " : "") + (Jobs.speed > 0 ? Jobs.rate(Jobs.speed) : "…")
+        text: (Jobs.count > 1 ? Jobs.count + " jobs  ·  " : "") + (Jobs.percent >= 0 ? Math.round(Jobs.percent) + "%  " : "") + (Jobs.speed > 0 ? Jobs.rate(Jobs.speed) : "…")
     }
     onClicked: Ui.toggle("jobs", m)
 }

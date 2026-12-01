@@ -8,7 +8,7 @@ Popup {
         width: p.contentW; spacing: 8
         RowLayout {
             width: parent.width
-            Txt { text: "File transfers"; font.pixelSize: 18; font.weight: Font.Medium; Layout.fillWidth: true }
+            Txt { text: "File transfers" + (Jobs.count > 0 ? "  ·  " + Jobs.count : ""); font.pixelSize: 18; font.weight: Font.Medium; Layout.fillWidth: true }
             Txt { visible: Jobs.count > 1; text: Jobs.rate(Jobs.speed); variant: true; font.features: { "tnum": 1 } }
         }
         Item {
@@ -32,7 +32,7 @@ Popup {
                     RowLayout {
                         Layout.fillWidth: true
                         Txt { text: card.modelData.title || "Working"; font.pixelSize: 12; variant: true; Layout.fillWidth: true }
-                        Txt { text: card.modelData.state === "done" ? "Done" : card.modelData.state === "error" ? "Failed" : card.modelData.suspended ? "Paused" : ""
+                        Txt { text: card.modelData.state === "done" ? "Done" : card.modelData.state === "error" ? "Failed" : card.modelData.suspended ? "Paused" : (card.run && card.modelData.done === 0 && card.modelData.speed === 0) ? "Waiting" : ""
                               font.pixelSize: 12; color: card.modelData.state === "error" ? Theme.error : Theme.primary; visible: text !== "" }
                     }
                     Txt { text: Jobs.base(card.modelData.dst || card.modelData.src) || "…"; Layout.fillWidth: true }

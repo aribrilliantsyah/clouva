@@ -38,9 +38,16 @@ Singleton {
     function base(p) { const s = String(p || "").replace(/\/+$/, ""); const i = s.lastIndexOf("/"); return decodeURIComponent(i >= 0 ? s.slice(i + 1) : s) }
     function dirOf(p) { const s = String(p || "").replace(/\/+$/, ""); const i = s.lastIndexOf("/"); return decodeURIComponent(i > 0 ? s.slice(0, i) : s) }
 
+    // Stop = SIGTERM to the kioworker that holds the destination file (Dolphin's own cancel can hang on MTP).
+    // A job with no live worker is just hidden. The daemon replies by publishing the new list.
+    function stop(id) { if (proc.running) proc.write("stop " + id + "\n") }
+    function stopAll() { for (const x of running) stop(x.id) }
+    function clearDone() { if (proc.running) proc.write("clear\n") }
+
     Process {
         id: proc
         running: j.enabled
+        stdinEnabled: true
         command: ["python3", Quickshell.shellDir + "/../libexec/clouva-jobs.py"]
         stdout: SplitParser {
             onRead: (line) => { try { j.list = JSON.parse(line).jobs } catch (e) {} }

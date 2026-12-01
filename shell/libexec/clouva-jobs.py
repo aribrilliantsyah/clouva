@@ -9,7 +9,8 @@ jobs) and prints one JSON snapshot per change on stdout:
   {"jobs":[{"id","app","title","src","dst","done","total","percent","speed","files","filesTotal",
             "elapsed","suspended","state":"run|done|error"}]}
 """
-import json, sys, time
+import json, os, signal, sys, time
+from urllib.parse import unquote
 import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib
@@ -74,6 +75,7 @@ def handle(iface, member, path, a):
     global dirty
     j = job(path)
     j["seen"] = time.time()
+    hidden.discard(path)
     dirty = True
     if iface == "org.kde.JobViewV3":
         if member == "update" and a:
@@ -94,6 +96,81 @@ def handle(iface, member, path, a):
         elif member == "terminate": finish(j, bool(a and a[0]))
         if j["total"]: j["percent"] = int(min(100, j["done"] * 100 / j["total"]))
     return False
+
+
+def norm(p):
+    p = str(p or "")
+    if p.startswith("file://"):
+        p = unquote(p[7:])
+    return os.path.realpath(p) if p.startswith("/") else p
+
+
+def find_workers(dst):
+    """kioworker processes that currently hold the job's destination file open (the one actually copying)."""
+    dst = norm(dst)
+    out = []
+    if not dst.startswith("/"):
+        return out
+    me = os.getpid()
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        pid = int(pid)
+        if pid == me:
+            continue
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ")
+            if b"kioworker" not in cmd:
+                continue
+            for fd in os.listdir("/proc/%d/fd" % pid):
+                try:
+                    if os.readlink("/proc/%d/fd/%s" % (pid, fd)) == dst:
+                        out.append(pid); break
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return out
+
+
+hidden = set()
+
+
+def stop_job(path):
+    """Stop button: kill the worker doing the copy. If nothing is copying, just hide the stale entry."""
+    global dirty
+    j = jobs.get(path)
+    if j is None:
+        return
+    pids = find_workers(j["dst"])
+    for pid in pids:
+        try: os.kill(pid, signal.SIGTERM)
+        except OSError: pass
+    if pids:
+        def hard():
+            for pid in pids:
+                try: os.kill(pid, 0); os.kill(pid, signal.SIGKILL)
+                except OSError: pass
+            return False
+        GLib.timeout_add(2500, hard)
+        finish(j, True)
+    else:
+        hidden.add(path)
+    dirty = True
+    print("stop %s workers=%s" % (path, pids), file=sys.stderr, flush=True)
+
+
+def on_stdin(fd, cond):
+    line = sys.stdin.readline()
+    if not line:
+        return False
+    parts = line.strip().split(" ", 1)
+    if len(parts) == 2 and parts[0] == "stop":
+        stop_job(parts[1])
+    elif parts == ["clear"]:
+        for p, j in jobs.items():
+            if j["state"] != "run": hidden.add(p)
+        global dirty; dirty = True
+    return True
 
 
 JOBS_PATH = "/org/kde/notificationmanager/jobs"
@@ -128,7 +205,7 @@ def emit():
         if j["state"] == "run" and not j["suspended"] and now - j["seen"] > 30 and j["id"] not in registered: finish(j, True); j["tend"] = now - KEEP_DONE + 1
     for j in jobs.values():
         if j["state"] == "run": j["elapsed"] = max(j["elapsed"], int(now - j["t0"]))
-    out = json.dumps({"jobs": [{k: v for k, v in j.items() if k not in ("t0", "tend", "seen")} for j in jobs.values()]},
+    out = json.dumps({"jobs": [{k: v for k, v in j.items() if k not in ("t0", "tend", "seen")} for j in jobs.values() if j["id"] not in hidden]},
                      ensure_ascii=False)
     if out != last_out:
         last_out = out
@@ -154,6 +231,7 @@ def main():
         "type='method_call',interface='org.kde.JobViewV2'"], 0))
     conn.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Monitoring",
                    "BecomeMonitor", rules, None, Gio.DBusCallFlags.NONE, -1, None)
+    GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, on_stdin)
     GLib.timeout_add(2000, poll_registry)
     poll_registry()
     GLib.timeout_add(400, emit)

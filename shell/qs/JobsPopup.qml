@@ -10,6 +10,8 @@ Popup {
             width: parent.width
             Txt { text: "File transfers" + (Jobs.count > 0 ? "  ·  " + Jobs.count : ""); font.pixelSize: 18; font.weight: Font.Medium; Layout.fillWidth: true }
             Txt { visible: Jobs.count > 1; text: Jobs.rate(Jobs.speed); variant: true; font.features: { "tnum": 1 } }
+            Chip { visible: Jobs.count > 1; text: "Stop all"; onClicked: Jobs.stopAll() }
+            Chip { visible: Jobs.count === 0 && Jobs.any; text: "Clear"; onClicked: Jobs.clearDone() }
         }
         Item {
             width: parent.width; height: 120; visible: !Jobs.any
@@ -32,6 +34,14 @@ Popup {
                     RowLayout {
                         Layout.fillWidth: true
                         Txt { text: card.modelData.title || "Working"; font.pixelSize: 12; variant: true; Layout.fillWidth: true }
+                        Rectangle {
+                            visible: card.run
+                            width: 24; height: 24; radius: 12; Layout.preferredWidth: 24; Layout.preferredHeight: 24
+                            color: sx.containsMouse ? Theme.alpha(Theme.error, 0.22) : Theme.alpha(Theme.fg, 0.08)
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                            Txt { anchors.centerIn: parent; text: "✕"; font.pixelSize: 11; color: sx.containsMouse ? Theme.error : Theme.fg }
+                            MouseArea { id: sx; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Jobs.stop(card.modelData.id) }
+                        }
                         Txt { text: card.modelData.state === "done" ? "Done" : card.modelData.state === "error" ? "Failed" : card.modelData.suspended ? "Paused" : (card.run && card.modelData.done === 0 && card.modelData.speed === 0) ? "Waiting" : ""
                               font.pixelSize: 12; color: card.modelData.state === "error" ? Theme.error : Theme.primary; visible: text !== "" }
                     }

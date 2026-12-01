@@ -28,7 +28,7 @@ Singleton {
         edge: 8,                  // padding at bar ends
         left:   ["hub", "clock", "weather"],
         center: [],
-        right:  ["stats", "tray", "clip", "notif", "quick"],
+        right:  ["stats", "jobs", "tray", "clip", "notif", "quick"],
         off: [],                  // ids present in a region list but switched off (kept for ordering)
         clockFormat: "ddd, d MMM  HH:mm",
         clockSeconds: false,
@@ -37,6 +37,7 @@ Singleton {
         weatherLocation: "",
         tempUnit: "C",
         showLabels: true,         // "CPU 12%" vs just "12%"
+        jobsAlways: false,        // file-transfer chip: false = only while something is copying
         toastSeconds: 6,
         toastPosition: "right"    // right | center | left
     })
@@ -71,6 +72,7 @@ Singleton {
         temp:    { label: "Temperature",       icon: "temperature-normal-symbolic" },
         tray:    { label: "System tray",       icon: "applications-system-symbolic" },
         notif:   { label: "Notifications",     icon: "notifications-applet-symbolic" },
+        jobs:    { label: "File transfers",   icon: "folder-download-symbolic" },
         clip:    { label: "Clipboard history", icon: "edit-paste-symbolic" },
         quick:   { label: "Quick settings",    icon: "preferences-system-symbolic" }
     })

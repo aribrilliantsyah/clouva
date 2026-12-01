@@ -102,6 +102,9 @@ FloatingWindow {
             Choice { label: "Temperature"; key: "tempUnit"; options: [{ t: "°C", v: "C" }, { t: "°F", v: "F" }] }
             Choice { label: "Network speed"; key: "netBits"; options: [{ t: "Bytes/s", v: false }, { t: "Bits/s", v: true }] }
 
+            Section { text: "FILE TRANSFERS" }
+            Choice { label: "Transfer chip"; key: "jobsAlways"; options: [{ t: "Only while copying", v: false }, { t: "Always", v: true }] }
+
             Section { text: "NOTIFICATIONS" }
             Choice { label: "Toast position"; key: "toastPosition"; options: [{ t: "Left", v: "left" }, { t: "Center", v: "center" }, { t: "Right", v: "right" }] }
             Num { label: "Toast seconds"; key: "toastSeconds"; from: 2; to: 20 }

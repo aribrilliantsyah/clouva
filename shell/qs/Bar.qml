@@ -63,7 +63,7 @@ PanelWindow {
                     Component.onCompleted: {
                         const m = modelData
                         if (m === "cpu" || m === "ram" || m === "net" || m === "temp") setSource("ModStat.qml", { kind: m })
-                        else setSource({ stats: "ModStats.qml", hub: "ModHub.qml", clock: "ModClock.qml", weather: "ModWeather.qml", tray: "ModTray.qml", notif: "ModNotif.qml", clip: "ModClip.qml", quick: "ModQuick.qml" }[m])
+                        else setSource({ stats: "ModStats.qml", hub: "ModHub.qml", clock: "ModClock.qml", weather: "ModWeather.qml", tray: "ModTray.qml", notif: "ModNotif.qml", clip: "ModClip.qml", quick: "ModQuick.qml", jobs: "ModJobs.qml" }[m])
                     }
                     visible: item ? item.want !== false : false
                 }
@@ -89,6 +89,7 @@ PanelWindow {
     PopupHost { name: "weather"; bar: bar; WeatherPopup {} }
     PopupHost { name: "sys"; bar: bar; SysPopup {} }
     PopupHost { name: "notif"; bar: bar; NotifPopup {} }
+    PopupHost { name: "jobs"; bar: bar; JobsPopup {} }
     PopupHost { name: "clip"; bar: bar; ClipPopup {} }
     PopupHost { name: "quick"; bar: bar; QuickPopup {} }
     PopupHost { name: "tray"; bar: bar; TrayPopup {} }

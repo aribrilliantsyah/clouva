@@ -39,3 +39,6 @@ TrayPopup 1.0 TrayPopup.qml
 ModClip 1.0 ModClip.qml
 ClipPopup 1.0 ClipPopup.qml
 singleton Vpn 1.0 Vpn.qml
+singleton Jobs 1.0 Jobs.qml
+ModJobs 1.0 ModJobs.qml
+JobsPopup 1.0 JobsPopup.qml

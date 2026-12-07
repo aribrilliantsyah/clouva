@@ -11,4 +11,4 @@ ConfigFile=theme.conf
 TranslationsDirectory=translations
 Theme-Id=clouva
 Theme-API=2.0
-QTVersion=6
+QtVersion=6

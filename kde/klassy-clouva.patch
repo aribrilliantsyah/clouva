@@ -44,10 +44,10 @@ index 7bb375b..ac8805e 100644
  static constexpr int TabBar_TabOverlap = 1;
  static constexpr int TabBar_BaseOverlap = 2;
 diff --git a/kstyle/breezestyle.cpp b/kstyle/breezestyle.cpp
-index 7ad8d79..07dd3c8 100644
+index 7ad8d79..f6b02a0 100644
 --- a/kstyle/breezestyle.cpp
 +++ b/kstyle/breezestyle.cpp
-@@ -39,9 +39,13 @@
+@@ -39,12 +39,18 @@
  #include <QGraphicsItem>
  #include <QGraphicsProxyWidget>
  #include <QGraphicsView>
@@ -61,7 +61,12 @@ index 7ad8d79..07dd3c8 100644
  #include <QMainWindow>
  #include <QMdiArea>
  #include <QMenu>
-@@ -331,12 +335,161 @@ Style::~Style()
++#include <QSurfaceFormat>
++#include <QWindow>
+ #include <QMetaEnum>
+ #include <QMouseEvent>
+ #include <QPainter>
+@@ -331,12 +337,161 @@ Style::~Style()
  }
  
  //______________________________________________________________
@@ -223,7 +228,28 @@ index 7ad8d79..07dd3c8 100644
      // register widget to animations
      _animations->registerWidget(widget);
      _windowManager->registerWidget(widget);
-@@ -1470,6 +1623,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
+@@ -433,6 +588,20 @@ void Style::polish(QWidget *widget)
+     } else if (qobject_cast<QMenu *>(widget)) {
+         setTranslucentBackground(widget);
+ 
++        // Clouva: Plasma (and others) call winId() on a context menu to set its transient parent *before*
++        // the first show, i.e. before this polish ran. That native surface was created without an alpha
++        // channel, so the rounded corners got painted black. Recreate it with alpha while still hidden.
++        if (QWindow *wh = widget->windowHandle(); wh && !widget->isVisible() && !wh->format().hasAlpha()) {
++            QWindow *transientParent = wh->transientParent();
++            QSurfaceFormat fmt = wh->format();
++            fmt.setAlphaBufferSize(8);
++            wh->destroy();
++            wh->setFormat(fmt);
++            if (transientParent) {
++                wh->setTransientParent(transientParent);
++            }
++        }
++
+         if (_helper->hasAlphaChannel(widget) && StyleConfigData::menuOpacity() < 100) {
+             _blurHelper->registerWidget(widget->window());
+         }
+@@ -1470,6 +1639,21 @@ void Style::drawControl(ControlElement element, const QStyleOption *option, QPai
          }
      }
  
@@ -245,7 +271,7 @@ index 7ad8d79..07dd3c8 100644
      painter->save();
  
      // call function if implemented
-@@ -5187,6 +5355,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
+@@ -5187,6 +5371,13 @@ bool Style::drawPanelItemViewItemPrimitive(const QStyleOption *option, QPainter
          }
      }
  
@@ -259,7 +285,7 @@ index 7ad8d79..07dd3c8 100644
      // Focus decoration
      QColor focusColor = color;
      if (!hasCustomBackground) {
-@@ -6402,7 +6577,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6402,7 +6593,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          // icon mode
          QIcon::Mode mode;
          if (enabled) {
@@ -268,7 +294,7 @@ index 7ad8d79..07dd3c8 100644
          } else {
              mode = QIcon::Disabled;
          }
-@@ -6429,7 +6604,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6429,7 +6620,7 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          const ArrowOrientation orientation(reverseLayout ? ArrowLeft : ArrowRight);
  
          // color
@@ -277,7 +303,7 @@ index 7ad8d79..07dd3c8 100644
  
          // render
          _helper->renderArrow(painter, arrowRect, arrowColor, orientation);
-@@ -6447,7 +6622,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
+@@ -6447,7 +6638,8 @@ bool Style::drawMenuItemControl(const QStyleOption *option, QPainter *painter, c
          painter->setFont(menuItemOption->font);
  
          // color role
@@ -287,7 +313,7 @@ index 7ad8d79..07dd3c8 100644
  
          // locate accelerator and render
          const int tabPosition(text.indexOf(QLatin1Char('\t')));
-@@ -7261,7 +7437,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
+@@ -7261,7 +7453,25 @@ bool Style::drawTabBarTabLabelControl(const QStyleOption *option, QPainter *pain
      auto old = option->state;
      // clear the State_HasFocus bit
      const_cast<QStyleOption *>(option)->state &= ~State_HasFocus;

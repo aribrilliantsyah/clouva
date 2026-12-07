@@ -1,5 +1,5 @@
 // Clouva Plasma layout (run through plasmashell evaluateScript by install.sh).
-//   shelf   : bottom, full-width floating, [spacer] [launcher] [icon tasks] [spacer]
+//   shelf   : bottom, full-width docked, [spacer] [launcher] [icon tasks] [spacer]
 //   topbar  : thin top strip that only reserves space; the real bar is the Quickshell overlay
 //   desktop : Up next / Media / Weather / Notes widgets
 // Idempotent. install.sh substitutes @REPLACE_PANELS@ (1 = remove foreign panels first).
@@ -29,7 +29,7 @@ if (!shelf) {
   shelf.location = "bottom";
   shelf.height = 60;
   shelf.lengthMode = "fill";
-  shelf.floating = true;
+  shelf.floating = false;
   shelf.hiding = "none";
   shelf.addWidget("org.kde.plasma.panelspacer");
   shelf.addWidget("org.clouva.launcher");

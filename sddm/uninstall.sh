@@ -7,6 +7,9 @@
 set -eu
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
 CONF=/etc/sddm.conf.d/kde_settings.conf
+# Backups must live OUTSIDE sddm.conf.d: SDDM reads every file there, in name order, so a
+# "kde_settings.conf.bak-*" sorts after the real file and its old Current= wins.
+BAKDIR=/etc/sddm.conf.bak.d
 STATE=/usr/libexec/clouva/install.state
 created_sddm=0 created_themes=0 created_confd=0 created_conf=0 created_polkit=0 prev_theme=""
 # shellcheck disable=SC1090
@@ -14,7 +17,7 @@ created_sddm=0 created_themes=0 created_confd=0 created_conf=0 created_polkit=0 
 
 if [ -f "$CONF" ] && grep -q '^Current=clouva$' "$CONF"; then
   if [ -z "$prev_theme" ]; then   # no state (older install): newest backup that had another theme
-    for b in $(ls -1t "$CONF".bak-* 2>/dev/null); do
+    for b in $(ls -1t "$BAKDIR/$(basename "$CONF")".bak-* "$CONF".bak-* 2>/dev/null); do
       v="$(sed -n '/^\[Theme\]/,/^\[/{s/^Current=//p}' "$b" | head -1)"
       if [ -n "$v" ] && [ "$v" != clouva ]; then prev_theme="$v"; break; fi
     done
@@ -31,7 +34,7 @@ if [ -f "$CONF" ]; then
   if [ "$created_conf" = 1 ] && ! grep -qE '^[^#[:space:]\[]' "$CONF"; then rm -f "$CONF"; echo "removed $CONF (created by install)"; fi
 fi
 # install.sh's own backups of the config: drop those identical to the restored config (or all, if install created it)
-for b in "$CONF".bak-*; do
+for b in "$BAKDIR/$(basename "$CONF")".bak-* "$CONF".bak-*; do
   [ -f "$b" ] || continue
   if [ "$created_conf" = 1 ] || { [ -f "$CONF" ] && [ "$(cat "$b")" = "$(cat "$CONF")" ]; }; then rm -f "$b"; fi
 done

@@ -9,6 +9,9 @@ case "$VARIANT" in light|dark) ;; *) echo "usage: $0 [light|dark]" >&2; exit 1;;
 SRC="$(cd "$(dirname "$0")" && pwd)/clouva"
 DST=/usr/share/sddm/themes/clouva
 CONF=/etc/sddm.conf.d/kde_settings.conf
+# Backups must live OUTSIDE sddm.conf.d: SDDM reads every file there, in name order, so a
+# "kde_settings.conf.bak-*" sorts after the real file and its old Current= wins.
+BAKDIR=/etc/sddm.conf.bak.d
 # Record what did not exist before, so sddm/uninstall.sh can put a bare system back exactly as it was.
 STATE=/usr/libexec/clouva/install.state
 if [ ! -f "$STATE" ]; then
@@ -34,7 +37,9 @@ install -d -m 755 -o root -g root /usr/libexec/clouva
 [ -z "${_st:-}" ] || printf '%s\n' "$_st" > "$STATE"
 install -m 755 -o root -g root "$HERE/clouva-sddm-apply" /usr/libexec/clouva/clouva-sddm-apply
 install -m 644 -o root -g root "$HERE/org.clouva.sddm-apply.policy" /usr/share/polkit-1/actions/org.clouva.sddm-apply.policy
-[ -f "$CONF" ] && cp -a "$CONF" "$CONF.bak-$(date +%s)"
+[ -f "$CONF" ] && { install -d -m 755 "$BAKDIR"; cp -a "$CONF" "$BAKDIR/$(basename "$CONF").bak-$(date +%s)"; }
+# move stray backups left inside sddm.conf.d by older versions
+for b in "$CONF".bak-*; do [ -f "$b" ] && { install -d -m 755 "$BAKDIR"; mv "$b" "$BAKDIR/"; }; done
 [ -f "$CONF" ] || : > "$CONF"
 if grep -q '^\[Theme\]' "$CONF"; then
   sed -i '/^\[Theme\]/,/^\[/{s/^Current=.*/Current=clouva/}' "$CONF"

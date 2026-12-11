@@ -19,12 +19,14 @@
 - Elevation (shadow only for real overlap): level 0 = none (desktop cards, tooltips, bar, buttons) · level 2 = popups/menus: one shadow, `shadow` role α 0.15 light / 0.30 dark, blur radius 8px, y-offset 2px · level 3 = windows/dialogs/lockscreen card: α 0.20 / 0.35, blur 16px, y 4px. Never a shadow + outline + contrasting container on the same boundary.
 - Containers are opaque. Exceptions: the transparent top bar (`Cfg.opacity` 0 over wallpaper) and the lockscreen/SDDM wallpaper scrim.
 - State layers: hover 8%, press/focus 10%, drag 16% of the content color over the container.
+- **Status bar popup open/close slide is frozen (user request):** do not edit `shell/qs/PopupHost.qml` lines 17, 49-51 (`p`, `slide` NumberAnimation, durations, `Easing.OutCubic`/`InCubic`) or 53-66 (clip box hugging the bar edge, `y: hidden + (shown - hidden) * w.p`). Tasks 3, 5 and 6 change only color, radius and shadow *inside* the sliding card. Every task touching `shell/qs` ends with `git diff --stat -- shell/qs/PopupHost.qml` → empty, plus a visual check that the popup still slides out of / back into the bar.
 - Never restart `plasmashell` or `kwin_wayland` in the live session. Bar: `systemctl --user restart clouva-bar` is safe. Plasmoids: `shell/tools/test-plasmoid.sh <id>`. Lockscreen/plasmashell/env changes: ask the user to log out and in.
 - Screenshots: `WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 DISPLAY=:1 ~/.local/opt/clouva/clouva-pix ~/.openclaw/workspace/tmp/cap.py x y w h <unique-name>.png`.
 - zsh: quote globs (`--include='*.qml'`), no `pkill -f`. Git author `aribrilliantsyah <ariardiansyah101@gmail.com>`; commit per task, push at the end.
 
 ## Review Focus
 
+0. Status bar popup slide animation unchanged (frozen by user). Pinned by the `PopupHost.qml` diff check in Tasks 3, 5, 6 and the Task 13 visual check.
 1. Light ↔ dark toggle from Quick Settings: bar, open popups, plasmoids and GTK apps follow within 3 s with no stale mixed palette. Pinned by Task 2 `test_modeSwitchReloads` and Task 13 matrix.
 2. Fresh install / `/tmp` wiped after reboot (no kmyc JSON yet): everything renders with the builtin palette instead of black/transparent. Pinned by Task 1 `test_missing_json_falls_back` and Task 2 `test_missingFileKeepsFallback`.
 3. Palette file half-written while being read (kmyc hook writing): Tokens keeps the previous palette. Pinned by Task 1 `test_atomic_write` and Task 2 `test_corruptFileKeepsPrevious`.
@@ -146,7 +148,7 @@
 - [ ] **Step 1: Write failing test** `test_widget_and_tooltip_have_no_shadow`: run `gen_theme.py <tmpdir>`, parse `widgets/background.svg` and `widgets/tooltip.svg` → no element whose id starts with `shadow-`; `dialogs/background.svg` corner radius attribute = 28.
 - [ ] **Step 2: Run** `python3 -m unittest tests.test_gen_theme -v` → FAIL.
 - [ ] **Step 3: Implement** the constant changes (skip the `shadow()` call when `S == 0`) and Popup.qml.
-- [ ] **Step 4: Run** test → PASS; `tests/check-hex.sh shell/qs` → empty; restart `clouva-bar`, open each bar popup (clock, quick, sys, jobs, clip, weather, tray, notifs), screenshot `popups-t5-*.png`: single soft shadow, no hairline. Desktoptheme reload needs logout — note it in the commit body.
+- [ ] **Step 4: Run** test → PASS; `tests/check-hex.sh shell/qs` → empty; `git diff --stat -- shell/qs/PopupHost.qml` → empty (the level-2 shadow must fit inside the existing clip box: if it gets cut at the side edges, add margin inside `Popup.qml`, never change the clip box); restart `clouva-bar`, open each bar popup (clock, quick, sys, jobs, clip, weather, tray, notifs), screenshot `popups-t5-*.png`: single soft shadow, no hairline. Desktoptheme reload needs logout — note it in the commit body.
 - [ ] **Step 5: Commit** `feat(elevation): level 0 cards/tooltips, level 2 popups`.
 
 ### Task 6: Shape pass (bar + plasmoids)
@@ -273,7 +275,7 @@
 - Modify: `docs/m3-audit.md` (mark each finding fixed with the commit hash), `README.md` (theming section: one palette, how to regenerate: `clouva-palette && clouva-gtk-sync`)
 
 - [ ] **Step 1: Run** all automated checks: `python3 -m unittest discover tests -v`, `QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import tests/qml/imports -input tests/qml`, `tests/check-hex.sh shell lookandfeel sddm`, `tests/check-radius.sh shell/qs shell/plasmoids` → all pass/empty.
-- [ ] **Step 2: Run** the light→dark toggle from Quick Settings; within 3 s screenshot bar + open popup + desktop widgets + a GTK4 app + Dolphin (`toggle-dark-*.png`) and back to light. Any surface still in the old mode = fail.
+- [ ] **Step 2: Run** `git diff 92f7a51 -- shell/qs/PopupHost.qml` → empty; open and close the clock and Quick Settings popups and confirm by eye that the slide feels the same as before. Then do the light→dark toggle from Quick Settings; within 3 s screenshot bar + open popup + desktop widgets + a GTK4 app + Dolphin (`toggle-dark-*.png`) and back to light. Any surface still in the old mode = fail.
 - [ ] **Step 3: Run** after the user's logout/login: lockscreen (Meta+L), SDDM screen (user confirms), splash/logout screens.
 - [ ] **Step 4: Fill** `docs/m3-verification.md` with every result; open issues listed, not hidden.
 - [ ] **Step 5: Commit** `docs: M3 alignment verification` and `git push origin main`.
